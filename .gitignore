@@ -1,0 +1,29 @@
+# Unreal generated
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Visual Studio
+.vs/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+UpgradeLog*.htm
+Backup/
+
+# Personal editor content
+Content/Developers/
+*.slnx
+GivatNili_UE_Content_For_Yariv/
+
+# Givat Nili terrain content (~1 GB) - kept out of git for now (LFS quota)
+Content/Realscape/
+Content/GivatNili.umap
+Content/Scenario/
+Docs/~$*

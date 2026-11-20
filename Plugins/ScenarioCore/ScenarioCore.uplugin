@@ -1,0 +1,24 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Scenario Core",
+	"Description": "Scenario generator core: fixed-step simulation clock, dynamic scenario entities with geo-referenced routes, and run-control UI.",
+	"Category": "Simulation",
+	"CreatedBy": "Reyymark",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "ScenarioCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GeoreferencedViewer",
+			"Enabled": true
+		}
+	]
+}

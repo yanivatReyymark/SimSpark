@@ -1,0 +1,18 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Georeferenced Viewer",
+	"Description": "Realscape georeference actor (lat/lon/alt <-> UE world) and geo position UI. Ported from RealscapeViewerUE.",
+	"Category": "Simulation",
+	"CreatedBy": "Reyymark",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "GeoreferencedViewer",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

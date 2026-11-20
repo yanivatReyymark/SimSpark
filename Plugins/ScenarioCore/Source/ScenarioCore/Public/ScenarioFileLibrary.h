@@ -1,0 +1,47 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "ScenarioFileLibrary.generated.h"
+
+/**
+ * Scenario save / load (JSON).
+ *
+ * A scenario file holds the run settings and, per entity, its motion parameters,
+ * initial condition (start lat/lon + heading) and route (lat/lon). Everything spatial is
+ * geographic, so a file is independent of the UE map origin. Files live in
+ * <Project>/Saved/Scenarios/ unless an absolute path is given.
+ *
+ * Format "ScenarioForge/1":
+ * {
+ *   "format": "ScenarioForge/1", "name": "...", "map": "/Game/...", "savedUtc": "...",
+ *   "georeference": { "lat", "lon", "alt" },
+ *   "clock": { "fixedStepHz", "timeScale" },
+ *   "entities": [ { "id", "type", "actor", "speedMps", "turnRateDegPerSec", "arrivalRadiusM",
+ *                   "yawOffsetDeg", "alignToTerrain", "loopRoute",
+ *                   "start": { "lat", "lon", "alt", "headingDeg" },
+ *                   "route": [ { "lat", "lon" } ] } ]
+ * }
+ * Entities are matched on load by id, then by actor name. Loading stops the clock and
+ * resets every entity to its (new) start pose.
+ */
+UCLASS()
+class SCENARIOCORE_API UScenarioFileLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Scenario|File", meta = (WorldContext = "WorldContextObject"))
+	static bool SaveScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage);
+
+	UFUNCTION(BlueprintCallable, Category = "Scenario|File", meta = (WorldContext = "WorldContextObject"))
+	static bool LoadScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage);
+
+	/** <Project>/Saved/Scenarios/ */
+	UFUNCTION(BlueprintPure, Category = "Scenario|File")
+	static FString GetScenarioDirectory();
+
+	/** Name -> full path (.json added; relative names go to the scenario directory). */
+	UFUNCTION(BlueprintPure, Category = "Scenario|File")
+	static FString ResolveScenarioPath(const FString& ScenarioName);
+};
