@@ -31,6 +31,9 @@ const STATUS_FILL = {
   'בתהליך': 'FFF2CC',
   'קוד נכתב, ממתין לבנייה': 'FFF2CC',
   'לא התחיל': 'EFEFEF',
+  'הושלם חלקית (כיול נדחה)': 'FCE5CD',
+  'פועל, בכיול': 'FFF2CC',
+  'נדחה': 'FCE5CD',
 };
 
 function table(headers, rows, widths, opts = {}) {

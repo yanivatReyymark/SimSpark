@@ -59,6 +59,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Motion")
 	bool bAlignToTerrain = true;
 
+	/**
+	 * Plan the way to each waypoint on the NavMesh (around buildings, walls, trees, steep slopes)
+	 * instead of driving straight at it. Falls back to straight driving if there is no path.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Navigation")
+	bool bUsePathPlanning = true;
+
+	/** Sets path planning on/off and replans. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Navigation")
+	void SetUsePathPlanning(bool bEnable);
+
+	/** Human-readable state of the planned path (for the UI). */
+	UFUNCTION(BlueprintPure, Category = "Scenario|Navigation")
+	FString GetPathStatus() const { return PathStatus; }
+
+	/** Planned path points (world), and the index of the point currently steered to. */
+	const TArray<FVector>& GetPlannedPath() const { return PathPoints; }
+	int32 GetPlannedPathIndex() const { return PathIndex; }
+	bool HasPlannedPath() const { return bPathValid && bUsePathPlanning; }
+
+	/** Look ahead along the direction of travel and brake / stop before obstacles. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Obstacles")
+	bool bAvoidObstacles = true;
+
+	/** Bumps lower than this (curbs, debris) are driven over, not treated as obstacles (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Obstacles", meta = (ClampMin = "0"))
+	float StepHeightCm = 35.f;
+
+	/** Surfaces steeper than this count as obstacles (walls, rails, too-steep slopes) (deg). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Obstacles", meta = (ClampMin = "5", ClampMax = "89"))
+	float MaxSlopeDeg = 35.f;
+
+	/** Gap kept in front of an obstacle when stopped (m). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Obstacles", meta = (ClampMin = "0"))
+	float StopMarginM = 1.0f;
+
+	/** Braking deceleration (m/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Motion", meta = (ClampMin = "0.5"))
+	float BrakeDecelMps2 = 6.f;
+
+	/** Acceleration (m/s^2). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Motion", meta = (ClampMin = "0.1"))
+	float AccelMps2 = 2.5f;
+
 	/** Start over from the first waypoint at the end of the route. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Route")
 	bool bLoopRoute = false;
@@ -72,6 +116,25 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
 	void ClearRoute();
+
+	/**
+	 * Moves an existing waypoint to a lat/lon. bReplan=false while it is being dragged
+	 * (cheap, every frame); call once more with true (or InvalidateRoutePath) when done.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
+	bool SetWaypointGeo(int32 Index, double Lat, double Lon, bool bReplan = true);
+
+	/** Moves an existing waypoint to a world position (converted to lat/lon). */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
+	bool SetWaypointWorld(int32 Index, const FVector& WorldLocation, bool bReplan = true);
+
+	/** Removes a waypoint; the entity keeps heading to the same next point where possible. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
+	bool RemoveWaypoint(int32 Index);
+
+	/** Drops the planned NavMesh path so it is planned again on the next step. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
+	void InvalidateRoutePath() { InvalidatePath(); }
 
 	/** World position of a waypoint, on the ground. False if out of range / no georeference. */
 	UFUNCTION(BlueprintPure, Category = "Scenario|Route")
@@ -111,6 +174,15 @@ private:
 	bool TraceGround(const FVector& Above, FVector& OutPoint, FVector& OutNormal) const;
 	FQuat MakeBodyRotation(double TravelYaw, const FVector& GroundNormal, bool bHaveNormal) const;
 	double DetectInitialTravelYaw() const;
+	void PlanPathTo(const FVector& From, const FVector& To);
+	void InvalidatePath();
+	void MeasureBodyExtents();
+	/**
+	 * Sweeps the body box (oriented by BodyYaw) from Pivot along MoveDir. Returns the distance (cm)
+	 * the body can travel before touching an obstacle, or < 0 if clear within LookCm.
+	 * Walkable surfaces (flatter than MaxSlopeDeg) and bumps below StepHeightCm are not obstacles.
+	 */
+	double SweepAhead(const FVector& Pivot, double BodyYaw, const FVector& MoveDir, double LookCm, FString& OutHitName) const;
 
 	FTransform InitialTransform;
 	/** Body rotation relative to the travel frame (keeps import axis corrections such as a 90 deg roll). */
@@ -122,6 +194,21 @@ private:
 	int32 TargetIndex = 0;
 	bool bRouteComplete = false;
 	double LastSimTime = 0.0;
+
+	/** Body box in the travel frame, relative to the pivot (cm), measured on BeginPlay. */
+	FBox BodyBoxTravel = FBox(FVector(-200.0, -90.0, -50.0), FVector(200.0, 90.0, 100.0));
+	/** NavMesh path to the current waypoint. */
+	TArray<FVector> PathPoints;
+	int32 PathIndex = 0;
+	int32 PlannedForWaypoint = INDEX_NONE;
+	bool bPathValid = false;
+	FString PathStatus = TEXT("direct");
+
+	/** Smoothed ground "up" used for pitch/roll; only walkable normals feed it. */
+	FVector SmoothedUp = FVector::UpVector;
+	bool bBlocked = false;
+	FString BlockedBy;
+	float ObstacleDistanceM = -1.f;
 
 	/** Owner + all attached actors; ignored by ground traces. */
 	TArray<TWeakObjectPtr<AActor>> Hierarchy;

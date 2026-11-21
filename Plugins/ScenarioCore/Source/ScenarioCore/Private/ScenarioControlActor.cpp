@@ -85,7 +85,7 @@ void AScenarioControlActor::UpdateFrame()
 	}
 
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
-		HandleRouteClick(PC);
+		HandleRouteInput(PC);
 
 	if (bDrawRoutes)
 		DrawRoutes();
@@ -108,35 +108,187 @@ void AScenarioControlActor::SelectNextEntity()
 	Selected = Entities[(Current + 1) % Entities.Num()];
 }
 
+void AScenarioControlActor::SelectEntity(UScenarioEntityComponent* Entity)
+{
+	if (Entity)
+		Selected = Entity;
+}
+
+void AScenarioControlActor::SetNavMeshVisible(bool bVisible)
+{
+	if (bVisible == bNavMeshVisible)
+		return;
+
+	// the "show Navigation" console command toggles the flag on the local viewport
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		PC->ConsoleCommand(TEXT("show Navigation"), /*bWriteToLog=*/false);
+		bNavMeshVisible = bVisible;
+	}
+}
+
 void AScenarioControlActor::SetRouteEditMode(bool bEnable)
 {
 	bRouteEditMode = bEnable;
 }
 
-void AScenarioControlActor::HandleRouteClick(APlayerController* PC)
+namespace
 {
-	UScenarioEntityComponent* Entity = Selected.Get();
-	if (!bRouteEditMode || !Entity)
-		return;
-
-	// clicks over the panel are consumed by the UI and never reach the player input
-	if (!PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
-		return;
-
-	FHitResult Hit;
-	if (PC->GetHitResultUnderCursor(ECC_Visibility, /*bTraceComplex=*/false, Hit))
-		Entity->AddWaypointWorld(Hit.ImpactPoint);
+	// markers are drawn this far above the ground point (see DrawRoutes)
+	const FVector ScenarioMarkerLift(0.0, 0.0, 80.0);
 }
 
-void AScenarioControlActor::FocusOnSelected()
+bool AScenarioControlActor::PickWaypoint(APlayerController* PC, UScenarioEntityComponent*& OutEntity, int32& OutIndex) const
+{
+	OutEntity = nullptr;
+	OutIndex = INDEX_NONE;
+
+	const UScenarioClockSubsystem* Clock = GetClock();
+	float MouseX, MouseY;
+	if (!Clock || !PC->GetMousePosition(MouseX, MouseY))
+		return false;
+
+	const FVector2D Mouse(MouseX, MouseY);
+	double BestDistSq = FMath::Square(static_cast<double>(WaypointPickRadiusPx));
+	for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+	{
+		for (int32 Index = 0; Index < Entity->Route.Num(); ++Index)
+		{
+			FVector Point;
+			FVector2D Screen;
+			if (!Entity->GetWaypointWorld(Index, Point) || !PC->ProjectWorldLocationToScreen(Point + ScenarioMarkerLift, Screen))
+				continue;
+
+			// the selected entity wins ties (its markers are drawn on top of overlapping routes)
+			const double DistSq = FVector2D::DistSquared(Screen, Mouse) - (Entity == Selected.Get() ? 1.0 : 0.0);
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				OutEntity = Entity;
+				OutIndex = Index;
+			}
+		}
+	}
+	return OutEntity != nullptr;
+}
+
+bool AScenarioControlActor::TraceTerrainUnderCursor(APlayerController* PC, FVector& OutPoint) const
+{
+	FVector Origin, Direction;
+	if (!PC->DeprojectMousePositionToWorld(Origin, Direction))
+		return false;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScenarioWaypointDrag), /*bTraceComplex=*/true, this);
+	if (APawn* Pawn = PC->GetPawn())
+		Params.AddIgnoredActor(Pawn);
+	if (const UScenarioClockSubsystem* Clock = GetClock())
+	{
+		for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
+		{
+			if (AActor* EntityOwner = Entity->GetOwner())
+			{
+				Params.AddIgnoredActor(EntityOwner);
+				TArray<AActor*> Attached;
+				EntityOwner->GetAttachedActors(Attached, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/true);
+				Params.AddIgnoredActors(Attached);
+			}
+		}
+	}
+
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * 10000000.0, ECC_Visibility, Params))
+		return false;
+	OutPoint = Hit.ImpactPoint;
+	return true;
+}
+
+void AScenarioControlActor::EndDrag(APlayerController* PC)
+{
+	if (UScenarioEntityComponent* Entity = DragEntity.Get())
+		Entity->InvalidateRoutePath(); // plan once with the final position
+	DragEntity.Reset();
+	DragIndex = INDEX_NONE;
+	if (PC)
+		PC->ResetIgnoreLookInput();
+}
+
+void AScenarioControlActor::HandleRouteInput(APlayerController* PC)
+{
+	// ---- dragging: follow the mouse until the left button is released
+	if (DragIndex != INDEX_NONE)
+	{
+		UScenarioEntityComponent* Entity = DragEntity.Get();
+		if (!Entity || !Entity->Route.IsValidIndex(DragIndex) || !PC->IsInputKeyDown(EKeys::LeftMouseButton))
+		{
+			EndDrag(PC);
+		}
+		else
+		{
+			FVector Point;
+			if (TraceTerrainUnderCursor(PC, Point))
+				Entity->SetWaypointWorld(DragIndex, Point, /*bReplan=*/false);
+			HoverEntity = Entity;
+			HoverIndex = DragIndex;
+			return;
+		}
+	}
+
+	// ---- hover
+	UScenarioEntityComponent* Hovered = nullptr;
+	int32 HoveredIndex = INDEX_NONE;
+	PickWaypoint(PC, Hovered, HoveredIndex);
+	HoverEntity = Hovered;
+	HoverIndex = HoveredIndex;
+
+	// clicks over the panel are consumed by the UI and never reach the player input
+	if (Hovered && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		// grab an existing point (any entity's; grabbing selects that entity)
+		Selected = Hovered;
+		DragEntity = Hovered;
+		DragIndex = HoveredIndex;
+		PC->SetIgnoreLookInput(true); // dragging must not turn the camera
+		return;
+	}
+
+	if (Hovered && PC->WasInputKeyJustPressed(EKeys::RightMouseButton))
+	{
+		Selected = Hovered;
+		if (Panel)
+			Panel->OpenWaypointEditor(Hovered, HoveredIndex);
+		return;
+	}
+
+	// add a new point on the terrain (route edit mode only)
+	UScenarioEntityComponent* Entity = Selected.Get();
+	if (bRouteEditMode && Entity && !Hovered && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		FVector Point;
+		if (TraceTerrainUnderCursor(PC, Point))
+			Entity->AddWaypointWorld(Point);
+	}
+}
+
+bool AScenarioControlActor::GetHoveredWaypoint(UScenarioEntityComponent*& OutEntity, int32& OutIndex) const
+{
+	OutEntity = HoverEntity.Get();
+	OutIndex = HoverIndex;
+	return OutEntity && OutEntity->Route.IsValidIndex(OutIndex);
+}
+
+void AScenarioControlActor::FocusOnSelected(float DistanceM)
 {
 	const UScenarioEntityComponent* Entity = Selected.Get();
 	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
 	if (!Entity || !Entity->GetOwner() || !PC)
 		return;
 
+	// behind the entity along its direction of travel, ~24 deg above the horizon
 	const FVector Target = Entity->GetOwner()->GetActorLocation();
-	const FVector Eye = Target + FVector(-2500.0, 0.0, 1500.0);
+	const float TravelYaw = Entity->GetEntityState().HeadingDeg - 90.f; // compass -> UE yaw
+	const FVector Back = -FRotator(0.f, TravelYaw, 0.f).Vector();
+	const double Dist = FMath::Max(1.0, static_cast<double>(DistanceM)) * 100.0;
+	const FVector Eye = Target + Back * (Dist * 0.915) + FVector(0.0, 0.0, Dist * 0.40);
 
 	if (APawn* Pawn = PC->GetPawn())
 		Pawn->SetActorLocation(Eye, /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
@@ -160,6 +312,8 @@ void AScenarioControlActor::InitMarkerAssets()
 		RouteMaterial = MakeMat(FLinearColor(1.f, 0.45f, 0.f));
 		OtherRouteMaterial = MakeMat(FLinearColor(0.2f, 0.4f, 1.f));
 		TargetMaterial = MakeMat(FLinearColor(0.f, 1.f, 0.2f));
+		PathMaterial = MakeMat(FLinearColor(0.f, 0.85f, 1.f));
+		HoverMaterial = MakeMat(FLinearColor(1.f, 1.f, 1.f));
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("ScenarioControlActor: marker assets sphere=%d cylinder=%d material=%d"),
@@ -216,7 +370,7 @@ void AScenarioControlActor::DrawRoutes()
 
 	if (Clock)
 	{
-		const FVector Lift(0.0, 0.0, 80.0);
+		const FVector Lift = ScenarioMarkerLift;
 		int32 PointCount = 0;
 
 		for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
@@ -235,8 +389,10 @@ void AScenarioControlActor::DrawRoutes()
 				++PointCount;
 
 				const bool bIsTarget = (Index == State.WaypointIndex) && !State.bRouteComplete;
-				const double Size = bIsTarget ? 1.6 : 1.0; // metres
-				PlaceMarker(SphereMesh, bIsTarget ? TargetMaterial.Get() : Mat, Point + Lift, FRotator::ZeroRotator, FVector(Size));
+				const bool bIsHovered = (Entity == HoverEntity.Get()) && (Index == HoverIndex);
+				const double Size = bIsHovered ? 1.8 : (bIsTarget ? 1.6 : 1.0); // metres
+				UMaterialInstanceDynamic* PointMat = bIsHovered ? HoverMaterial.Get() : (bIsTarget ? TargetMaterial.Get() : Mat);
+				PlaceMarker(SphereMesh, PointMat, Point + Lift, FRotator::ZeroRotator, FVector(Size));
 				if (bHavePrev)
 					PlaceSegment(Prev + Lift, Point + Lift, Mat, 25.f);
 
@@ -249,10 +405,25 @@ void AScenarioControlActor::DrawRoutes()
 			if (Entity->bLoopRoute && Entity->Route.Num() > 2 && bHavePrev && Entity->GetWaypointWorld(0, First))
 				PlaceSegment(Prev + Lift, First + Lift, Mat, 15.f);
 
-			// entity -> current target
+			// entity -> current target: along the planned NavMesh path when there is one
 			FVector Target;
 			if (!State.bRouteComplete && Entity->GetOwner() && Entity->GetWaypointWorld(State.WaypointIndex, Target))
-				PlaceSegment(Entity->GetOwner()->GetActorLocation() + Lift, Target + Lift, TargetMaterial.Get(), 12.f);
+			{
+				const TArray<FVector>& Path = Entity->GetPlannedPath();
+				if (Entity->HasPlannedPath() && Path.IsValidIndex(Entity->GetPlannedPathIndex()))
+				{
+					FVector From = Entity->GetOwner()->GetActorLocation();
+					for (int32 Index = Entity->GetPlannedPathIndex(); Index < Path.Num(); ++Index)
+					{
+						PlaceSegment(From + Lift, Path[Index] + Lift, PathMaterial.Get(), 12.f);
+						From = Path[Index];
+					}
+				}
+				else
+				{
+					PlaceSegment(Entity->GetOwner()->GetActorLocation() + Lift, Target + Lift, TargetMaterial.Get(), 12.f);
+				}
+			}
 		}
 
 		if (!bLoggedDraw && PointCount > 0)

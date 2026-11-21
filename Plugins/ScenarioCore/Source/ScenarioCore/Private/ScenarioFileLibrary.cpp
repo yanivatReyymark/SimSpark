@@ -97,6 +97,13 @@ bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const
 		E->SetNumberField(TEXT("yawOffsetDeg"), Entity->YawOffsetDeg);
 		E->SetBoolField(TEXT("alignToTerrain"), Entity->bAlignToTerrain);
 		E->SetBoolField(TEXT("loopRoute"), Entity->bLoopRoute);
+		E->SetBoolField(TEXT("avoidObstacles"), Entity->bAvoidObstacles);
+		E->SetBoolField(TEXT("usePathPlanning"), Entity->bUsePathPlanning);
+		E->SetNumberField(TEXT("stepHeightCm"), Entity->StepHeightCm);
+		E->SetNumberField(TEXT("maxSlopeDeg"), Entity->MaxSlopeDeg);
+		E->SetNumberField(TEXT("stopMarginM"), Entity->StopMarginM);
+		E->SetNumberField(TEXT("brakeDecelMps2"), Entity->BrakeDecelMps2);
+		E->SetNumberField(TEXT("accelMps2"), Entity->AccelMps2);
 
 		double Lat, Lon, Alt;
 		float Heading;
@@ -238,6 +245,13 @@ bool UScenarioFileLibrary::LoadScenario(const UObject* WorldContextObject, const
 			if (E->TryGetNumberField(TEXT("arrivalRadiusM"), Number))    Entity->ArrivalRadiusM = static_cast<float>(Number);
 			if (E->TryGetBoolField(TEXT("alignToTerrain"), bFlag))        Entity->bAlignToTerrain = bFlag;
 			if (E->TryGetBoolField(TEXT("loopRoute"), bFlag))             Entity->bLoopRoute = bFlag;
+			if (E->TryGetBoolField(TEXT("avoidObstacles"), bFlag))        Entity->bAvoidObstacles = bFlag;
+			if (E->TryGetBoolField(TEXT("usePathPlanning"), bFlag))       Entity->SetUsePathPlanning(bFlag);
+			if (E->TryGetNumberField(TEXT("stepHeightCm"), Number))       Entity->StepHeightCm = static_cast<float>(Number);
+			if (E->TryGetNumberField(TEXT("maxSlopeDeg"), Number))        Entity->MaxSlopeDeg = static_cast<float>(Number);
+			if (E->TryGetNumberField(TEXT("stopMarginM"), Number))        Entity->StopMarginM = static_cast<float>(Number);
+			if (E->TryGetNumberField(TEXT("brakeDecelMps2"), Number))     Entity->BrakeDecelMps2 = static_cast<float>(Number);
+			if (E->TryGetNumberField(TEXT("accelMps2"), Number))          Entity->AccelMps2 = static_cast<float>(Number);
 			// yawOffsetDeg is model calibration set up with the actor; it is saved for reference only
 
 			TArray<FScenarioGeoPoint> NewRoute;

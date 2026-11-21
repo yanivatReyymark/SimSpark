@@ -42,6 +42,9 @@ public:
 	void SelectNextEntity();
 
 	UFUNCTION(BlueprintCallable, Category = "Scenario")
+	void SelectEntity(UScenarioEntityComponent* Entity);
+
+	UFUNCTION(BlueprintCallable, Category = "Scenario")
 	void SetRouteEditMode(bool bEnable);
 
 	UFUNCTION(BlueprintPure, Category = "Scenario")
@@ -54,15 +57,40 @@ public:
 	 */
 	void UpdateFrame();
 
-	/** Moves the viewer above/behind the selected entity, looking at it. */
+	/** Shows / hides the NavMesh overlay in the view (navigation show flag). */
 	UFUNCTION(BlueprintCallable, Category = "Scenario")
-	void FocusOnSelected();
+	void SetNavMeshVisible(bool bVisible);
+
+	UFUNCTION(BlueprintPure, Category = "Scenario")
+	bool IsNavMeshVisible() const { return bNavMeshVisible; }
+
+	/** Moves the viewer behind and above the selected entity (DistanceM away), looking at it. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario")
+	void FocusOnSelected(float DistanceM = 10.f);
+
+	/**
+	 * Waypoint under the mouse (or the one being dragged). False if none.
+	 * Used by the panel for the hover tooltip.
+	 */
+	bool GetHoveredWaypoint(UScenarioEntityComponent*& OutEntity, int32& OutIndex) const;
+
+	bool IsDraggingWaypoint() const { return DragIndex != INDEX_NONE; }
+
+	/** Mouse distance (px) at which a waypoint marker counts as under the cursor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|UI")
+	float WaypointPickRadiusPx = 18.f;
 
 protected:
 	virtual void BeginPlay() override;
 
 private:
-	void HandleRouteClick(APlayerController* PC);
+	/** Hover, drag, right-click and add-point handling for route waypoints. */
+	void HandleRouteInput(APlayerController* PC);
+	/** Closest waypoint marker to the mouse within WaypointPickRadiusPx. */
+	bool PickWaypoint(APlayerController* PC, UScenarioEntityComponent*& OutEntity, int32& OutIndex) const;
+	/** Terrain point under the mouse, ignoring entities and markers. */
+	bool TraceTerrainUnderCursor(APlayerController* PC, FVector& OutPoint) const;
+	void EndDrag(APlayerController* PC);
 	void DrawRoutes();
 
 	/** Route markers are real mesh components (visible in any build), pooled and reused every frame. */
@@ -76,6 +104,8 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> RouteMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> OtherRouteMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TargetMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PathMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HoverMaterial;
 	int32 MarkersUsed = 0;
 	bool bLoggedDraw = false;
 
@@ -83,6 +113,12 @@ private:
 
 	TWeakObjectPtr<UScenarioEntityComponent> Selected;
 	bool bRouteEditMode = false;
+
+	TWeakObjectPtr<UScenarioEntityComponent> HoverEntity;
+	int32 HoverIndex = INDEX_NONE;
+	TWeakObjectPtr<UScenarioEntityComponent> DragEntity;
+	int32 DragIndex = INDEX_NONE;
 	uint64 LastUpdateFrame = 0;
+	bool bNavMeshVisible = false;
 	bool bLoggedTick = false;
 };

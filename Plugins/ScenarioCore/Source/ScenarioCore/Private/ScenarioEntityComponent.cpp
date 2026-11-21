@@ -1,6 +1,11 @@
 #include "ScenarioEntityComponent.h"
 
 #include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Math/RotationMatrix.h"
@@ -38,6 +43,7 @@ void UScenarioEntityComponent::BeginPlay()
 	InitialTravelYawDeg = DetectInitialTravelYaw();
 	TravelYawDeg = InitialTravelYawDeg;
 	ModelOffset = FRotator(0.0, InitialTravelYawDeg, 0.0).Quaternion().Inverse() * InitialTransform.GetRotation();
+	MeasureBodyExtents();
 
 	// keep the clearance the entity was placed with (pivot height above the ground)
 	FVector Ground, Normal;
@@ -211,26 +217,93 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 		return;
 	}
 
-	// heading turns toward the waypoint at a bounded rate
-	const double DesiredYaw = FMath::RadiansToDegrees(FMath::Atan2(ToTarget.Y, ToTarget.X));
+	// steering point: the next point of the planned NavMesh path, or the waypoint itself
+	FVector Steer = Target;
+	if (bUsePathPlanning)
+	{
+		if (PlannedForWaypoint != TargetIndex)
+			PlanPathTo(Location, Target);
+		if (bPathValid)
+		{
+			const double ReachCm = FMath::Max(ArrivalRadiusM * 100.0, 200.0);
+			while (PathIndex < PathPoints.Num() - 1
+				&& FVector2D::Distance(FVector2D(PathPoints[PathIndex].X, PathPoints[PathIndex].Y), Pos) <= ReachCm)
+			{
+				++PathIndex;
+			}
+			Steer = PathPoints[PathIndex];
+		}
+	}
+	const FVector2D ToSteer = FVector2D(Steer.X, Steer.Y) - Pos;
+	const double SteerDistance = FMath::Max(ToSteer.Size(), 1.0);
+
+	// heading turns toward the steering point at a bounded rate
+	const double DesiredYaw = FMath::RadiansToDegrees(FMath::Atan2(ToSteer.Y, ToSteer.X));
 	const double YawError = FMath::FindDeltaAngleDegrees(TravelYawDeg, DesiredYaw);
 	const double MaxTurn = TurnRateDegPerSec * StepSeconds;
 	TravelYawDeg = FRotator::NormalizeAxis(TravelYawDeg + FMath::Clamp(YawError, -MaxTurn, MaxTurn));
 
 	// slow down while the body is still far from facing the waypoint
 	const double TurnFactor = FMath::Clamp(1.0 - FMath::Abs(YawError) / 120.0, 0.2, 1.0);
-	CurrentSpeedMps = static_cast<float>(SpeedMps * TurnFactor);
+	double TargetSpeed = SpeedMps * TurnFactor;
 
-	const double StepCm = FMath::Min(CurrentSpeedMps * 100.0 * StepSeconds, Distance);
-	Pos += ToTarget / Distance * StepCm;
+	// obstacle look-ahead: brake so the body stops StopMarginM before anything ahead
+	const FVector2D MoveDir2D = ToSteer / SteerDistance;
+	double FreeCm = -1.0;
+	bBlocked = false;
+	BlockedBy.Reset();
+	ObstacleDistanceM = -1.f;
+	if (bAvoidObstacles)
+	{
+		const double Speed = CurrentSpeedMps;
+		const double LookCm = (Speed * Speed / (2.0 * BrakeDecelMps2) + StopMarginM + 3.0) * 100.0;
+		FString HitName;
+		// The body is moved along MoveDir (the planned path), so sweep its footprint aligned with
+		// that direction; using the lagging visual heading would sweep the box sideways into
+		// corners the path deliberately keeps clear of.
+		const double MoveYaw = FMath::RadiansToDegrees(FMath::Atan2(MoveDir2D.Y, MoveDir2D.X));
+		FreeCm = SweepAhead(Location, MoveYaw, FVector(MoveDir2D.X, MoveDir2D.Y, 0.0), LookCm, HitName);
+		if (FreeCm >= 0.0)
+		{
+			ObstacleDistanceM = static_cast<float>(FreeCm / 100.0);
+			const double AvailableM = FMath::Max(0.0, FreeCm / 100.0 - StopMarginM);
+			TargetSpeed = FMath::Min(TargetSpeed, FMath::Sqrt(2.0 * BrakeDecelMps2 * AvailableM));
+			if (AvailableM < 0.05)
+			{
+				bBlocked = true;
+				BlockedBy = HitName;
+				TargetSpeed = 0.0;
+			}
+		}
+	}
+
+	// accelerate smoothly; braking follows the (already smooth) stopping profile
+	if (TargetSpeed > CurrentSpeedMps)
+		CurrentSpeedMps = static_cast<float>(FMath::Min(TargetSpeed, CurrentSpeedMps + AccelMps2 * StepSeconds));
+	else
+		CurrentSpeedMps = static_cast<float>(TargetSpeed);
+
+	double StepCm = FMath::Min(CurrentSpeedMps * 100.0 * StepSeconds, FMath::Min(SteerDistance, Distance));
+	if (FreeCm >= 0.0)
+		StepCm = FMath::Min(StepCm, FMath::Max(0.0, FreeCm - StopMarginM * 100.0));
+	Pos += MoveDir2D * StepCm;
 
 	FVector NewLocation(Pos.X, Pos.Y, Location.Z);
 	FVector Ground, Normal;
 	const bool bHit = TraceGround(FVector(Pos.X, Pos.Y, Location.Z + ScenarioGroundProbeUpCm), Ground, Normal);
-	if (bHit)
-		NewLocation.Z = Ground.Z + GroundClearanceCm;
 
-	Owner->SetActorLocationAndRotation(NewLocation, MakeBodyRotation(TravelYawDeg, Normal, bHit),
+	// Only walkable ground drives height and tilt. A steep normal means the probe hit an
+	// edge or a wall (e.g. the side of a curb or a pillar base with complex collision):
+	// keep the previous height and attitude instead of snapping onto it.
+	const double WalkableNormalZ = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(MaxSlopeDeg)));
+	if (bHit && Normal.Z >= WalkableNormalZ)
+	{
+		NewLocation.Z = Ground.Z + GroundClearanceCm;
+		const double Blend = FMath::Clamp(StepSeconds * 6.0, 0.0, 1.0); // ~0.2 s settling
+		SmoothedUp = FMath::Lerp(SmoothedUp, Normal, Blend).GetSafeNormal();
+	}
+
+	Owner->SetActorLocationAndRotation(NewLocation, MakeBodyRotation(TravelYawDeg, SmoothedUp, true),
 		/*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::None);
 }
 
@@ -244,6 +317,7 @@ bool UScenarioEntityComponent::AddWaypointWorld(const FVector& WorldLocation)
 	Point.Lat = Lat;
 	Point.Lon = Lon;
 	Route.Add(Point);
+	InvalidatePath();
 
 	// extending a finished route resumes driving toward the new point
 	if (bRouteComplete)
@@ -256,10 +330,63 @@ bool UScenarioEntityComponent::AddWaypointWorld(const FVector& WorldLocation)
 
 void UScenarioEntityComponent::ClearRoute()
 {
+	InvalidatePath();
 	Route.Reset();
 	TargetIndex = 0;
 	bRouteComplete = false;
 	CurrentSpeedMps = 0.f;
+}
+
+bool UScenarioEntityComponent::SetWaypointGeo(int32 Index, double Lat, double Lon, bool bReplan)
+{
+	if (!Route.IsValidIndex(Index) || Lat < -90.0 || Lat > 90.0 || Lon < -180.0 || Lon > 180.0)
+		return false;
+
+	Route[Index].Lat = Lat;
+	Route[Index].Lon = Lon;
+	if (bReplan)
+		InvalidatePath();
+	return true;
+}
+
+bool UScenarioEntityComponent::SetWaypointWorld(int32 Index, const FVector& WorldLocation, bool bReplan)
+{
+	double Lat, Lon, Alt;
+	if (!Route.IsValidIndex(Index) || !URealscapeGeoLibrary::WorldToGeo(this, WorldLocation, Lat, Lon, Alt))
+		return false;
+	return SetWaypointGeo(Index, Lat, Lon, bReplan);
+}
+
+bool UScenarioEntityComponent::RemoveWaypoint(int32 Index)
+{
+	if (!Route.IsValidIndex(Index))
+		return false;
+
+	Route.RemoveAt(Index);
+	if (Index < TargetIndex)
+		--TargetIndex;
+
+	if (Route.Num() == 0)
+	{
+		TargetIndex = 0;
+		bRouteComplete = false;
+		CurrentSpeedMps = 0.f;
+	}
+	else if (TargetIndex >= Route.Num())
+	{
+		if (bLoopRoute)
+		{
+			TargetIndex = 0;
+		}
+		else
+		{
+			TargetIndex = Route.Num() - 1;
+			bRouteComplete = true;
+			CurrentSpeedMps = 0.f;
+		}
+	}
+	InvalidatePath();
+	return true;
 }
 
 bool UScenarioEntityComponent::GetWaypointWorld(int32 Index, FVector& OutWorldLocation) const
@@ -289,6 +416,11 @@ void UScenarioEntityComponent::ResetEntity()
 	bRouteComplete = false;
 	CurrentSpeedMps = 0.f;
 	LastSimTime = 0.0;
+	bBlocked = false;
+	BlockedBy.Reset();
+	ObstacleDistanceM = -1.f;
+	SmoothedUp = FVector::UpVector;
+	InvalidatePath();
 }
 
 FString UScenarioEntityComponent::GetResolvedEntityId() const
@@ -308,6 +440,9 @@ FScenarioEntityState UScenarioEntityComponent::GetEntityState() const
 	State.WaypointIndex = TargetIndex;
 	State.WaypointCount = Route.Num();
 	State.bRouteComplete = bRouteComplete;
+	State.bBlocked = bBlocked;
+	State.BlockedBy = BlockedBy;
+	State.ObstacleDistanceM = ObstacleDistanceM;
 
 	// UE yaw 0 = +X = east; compass heading is clockwise from north
 	State.HeadingDeg = static_cast<float>(FRotator::ClampAxis(90.0 + TravelYawDeg));
@@ -342,4 +477,153 @@ bool UScenarioEntityComponent::SetStartPose(double Lat, double Lon, float Headin
 
 	ResetEntity();
 	return true;
+}
+
+void UScenarioEntityComponent::MeasureBodyExtents()
+{
+	// body box in the travel frame at the initial pose, from the static meshes' local bounds
+	const FTransform TravelFrame(FRotator(0.0, InitialTravelYawDeg, 0.0), InitialTransform.GetLocation());
+	FBox Box(ForceInit);
+
+	for (const TWeakObjectPtr<AActor>& Weak : Hierarchy)
+	{
+		const AActor* Part = Weak.Get();
+		if (!Part)
+			continue;
+
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(Part);
+		for (const UStaticMeshComponent* MeshComp : Meshes)
+		{
+			const UStaticMesh* Mesh = MeshComp ? MeshComp->GetStaticMesh() : nullptr;
+			if (!Mesh)
+				continue;
+
+			const FBox Local = Mesh->GetBoundingBox();
+			const FTransform& CompXf = MeshComp->GetComponentTransform();
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector P((Corner & 1) ? Local.Max.X : Local.Min.X,
+				                (Corner & 2) ? Local.Max.Y : Local.Min.Y,
+				                (Corner & 4) ? Local.Max.Z : Local.Min.Z);
+				Box += TravelFrame.InverseTransformPosition(CompXf.TransformPosition(P));
+			}
+		}
+	}
+
+	if (Box.IsValid)
+		BodyBoxTravel = Box;
+
+	UE_LOG(LogTemp, Log, TEXT("ScenarioEntity %s: body %.1f x %.1f x %.1f m (L x W x H), clearance %.2f m"),
+		*GetResolvedEntityId(),
+		(BodyBoxTravel.Max.X - BodyBoxTravel.Min.X) / 100.0,
+		(BodyBoxTravel.Max.Y - BodyBoxTravel.Min.Y) / 100.0,
+		(BodyBoxTravel.Max.Z - BodyBoxTravel.Min.Z) / 100.0,
+		GroundClearanceCm / 100.0);
+}
+
+double UScenarioEntityComponent::SweepAhead(const FVector& Pivot, double BodyYaw, const FVector& MoveDir, double LookCm, FString& OutHitName) const
+{
+	UWorld* World = GetWorld();
+	if (!World || LookCm <= 0.0)
+		return -1.0;
+
+	// vertical band: from StepHeight above the ground under the pivot to the top of the body
+	const double GroundRelZ = -GroundClearanceCm;
+	const double Bottom = FMath::Max(BodyBoxTravel.Min.Z, GroundRelZ + StepHeightCm);
+	const double Top = FMath::Max(BodyBoxTravel.Max.Z, Bottom + 20.0);
+
+	const FVector HalfExtent(
+		FMath::Max(10.0, (BodyBoxTravel.Max.X - BodyBoxTravel.Min.X) * 0.5),
+		FMath::Max(10.0, (BodyBoxTravel.Max.Y - BodyBoxTravel.Min.Y) * 0.5),
+		(Top - Bottom) * 0.5);
+	const FVector CenterLocal(
+		(BodyBoxTravel.Max.X + BodyBoxTravel.Min.X) * 0.5,
+		(BodyBoxTravel.Max.Y + BodyBoxTravel.Min.Y) * 0.5,
+		(Top + Bottom) * 0.5);
+
+	const FQuat BoxRot = FRotator(0.0, BodyYaw, 0.0).Quaternion();
+	const FVector Start = Pivot + BoxRot.RotateVector(CenterLocal);
+	const FVector End = Start + MoveDir.GetSafeNormal() * LookCm;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScenarioEntitySweep), /*bTraceComplex=*/false);
+	Params.bFindInitialOverlaps = false; // things already touching the body at the start do not block
+	for (const TWeakObjectPtr<AActor>& Weak : Hierarchy)
+	{
+		if (const AActor* Part = Weak.Get())
+			Params.AddIgnoredActor(Part);
+	}
+
+	const double WalkableNormalZ = FMath::Cos(FMath::DegreesToRadians(static_cast<double>(MaxSlopeDeg)));
+	const FCollisionShape Shape = FCollisionShape::MakeBox(FVector3f(HalfExtent));
+
+	// a walkable surface ahead (rising ground) is not an obstacle: skip it and look again
+	for (int32 Attempt = 0; Attempt < 4; ++Attempt)
+	{
+		FHitResult Hit;
+		if (!World->SweepSingleByChannel(Hit, Start, End, BoxRot, ECC_Visibility, Shape, Params))
+			return -1.0;
+
+		if (Hit.ImpactNormal.Z >= WalkableNormalZ && Hit.GetComponent())
+		{
+			Params.AddIgnoredComponent(Hit.GetComponent());
+			continue;
+		}
+
+		const AActor* HitActor = Hit.GetActor();
+		OutHitName = HitActor ? HitActor->GetActorNameOrLabel() : (Hit.GetComponent() ? Hit.GetComponent()->GetName() : FString(TEXT("obstacle")));
+		return Hit.Distance;
+	}
+	return -1.0;
+}
+
+void UScenarioEntityComponent::InvalidatePath()
+{
+	PathPoints.Reset();
+	PathIndex = 0;
+	PlannedForWaypoint = INDEX_NONE;
+	bPathValid = false;
+	PathStatus = bUsePathPlanning ? TEXT("planning...") : TEXT("direct");
+}
+
+void UScenarioEntityComponent::SetUsePathPlanning(bool bEnable)
+{
+	bUsePathPlanning = bEnable;
+	InvalidatePath();
+}
+
+void UScenarioEntityComponent::PlanPathTo(const FVector& From, const FVector& To)
+{
+	PathPoints.Reset();
+	PathIndex = 0;
+	bPathValid = false;
+	PlannedForWaypoint = TargetIndex;
+
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* Nav = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
+	if (!Nav || !Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+	{
+		PathStatus = TEXT("no NavMesh - driving direct");
+		return;
+	}
+
+	// plan from the ground under the entity (the pivot can sit above it)
+	const FVector Start = From - FVector(0.0, 0.0, GroundClearanceCm);
+	UNavigationPath* Path = Nav->FindPathToLocationSynchronously(World, Start, To, GetOwner());
+	if (!Path || !Path->IsValid() || Path->PathPoints.Num() < 2)
+	{
+		PathStatus = TEXT("no path - driving direct");
+		UE_LOG(LogTemp, Warning, TEXT("ScenarioEntity %s: no NavMesh path to waypoint %d"), *GetResolvedEntityId(), TargetIndex + 1);
+		return;
+	}
+
+	PathPoints = Path->PathPoints;
+	PathIndex = 1; // point 0 is the start
+	bPathValid = true;
+
+	double LengthCm = 0.0;
+	for (int32 Index = 1; Index < PathPoints.Num(); ++Index)
+		LengthCm += FVector::Dist2D(PathPoints[Index - 1], PathPoints[Index]);
+
+	PathStatus = FString::Printf(TEXT("NavMesh %s: %d pts, %.0f m"),
+		Path->IsPartial() ? TEXT("partial") : TEXT("path"), PathPoints.Num(), LengthCm / 100.0);
 }

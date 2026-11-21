@@ -72,4 +72,16 @@ struct SCENARIOCORE_API FScenarioEntityState
 
 	UPROPERTY(BlueprintReadOnly, Category = "Scenario")
 	bool bGeoValid = false;
+
+	/** Stopped (or creeping) because an obstacle is ahead. */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario")
+	bool bBlocked = false;
+
+	/** Name of the obstacle ahead, when blocked. */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario")
+	FString BlockedBy;
+
+	/** Distance to the nearest obstacle ahead (m); negative when none within look-ahead. */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario")
+	float ObstacleDistanceM = -1.f;
 };
