@@ -12,6 +12,22 @@ class UTextBlock;
 class UBorder;
 class UCanvasPanelSlot;
 class UScenarioEntityComponent;
+class UScenarioPanelWidget;
+class UVerticalBox;
+
+/** Click target for one row of the route table (UButton events carry no sender). */
+UCLASS()
+class SCENARIOCORE_API UScenarioRouteRowHandler : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	TWeakObjectPtr<UScenarioPanelWidget> Panel;
+	int32 Index = INDEX_NONE;
+
+	UFUNCTION() void OnGo();
+	UFUNCTION() void OnDelete();
+};
 
 /**
  * Scenario run-control panel, built entirely in C++ (no Widget Blueprint).
@@ -29,6 +45,12 @@ public:
 
 	/** Opens the waypoint coordinate editor next to the mouse (right-click on a waypoint). */
 	void OpenWaypointEditor(UScenarioEntityComponent* Entity, int32 Index);
+
+	/** Table of all waypoints of the selected entity (editable lat/lon). */
+	void SetRouteTableVisible(bool bVisible);
+	bool IsRouteTableVisible() const;
+	void RouteTableGo(int32 Index);
+	void RouteTableDelete(int32 Index);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -54,6 +76,10 @@ protected:
 	UFUNCTION() void OnWaypointApply();
 	UFUNCTION() void OnWaypointDelete();
 	UFUNCTION() void OnWaypointClose();
+	UFUNCTION() void OnToggleRouteTable();
+	UFUNCTION() void OnWaypointShowTable();
+	UFUNCTION() void OnRouteTableClose();
+	UFUNCTION() void OnRouteCellCommitted(const FText& Text, ETextCommit::Type CommitMethod);
 
 private:
 	TWeakObjectPtr<AScenarioControlActor> Control;
@@ -110,5 +136,24 @@ private:
 	TWeakObjectPtr<UScenarioEntityComponent> EditEntity;
 	int32 EditIndex = INDEX_NONE;
 	void FillWaypointEditor();
+
+	// route table
+	UPROPERTY() TObjectPtr<UButton> RouteTableBtn;
+	UPROPERTY() TObjectPtr<UTextBlock> RouteTableLabel;
+	UPROPERTY() TObjectPtr<UButton> WaypointTableBtn;
+	UPROPERTY() TObjectPtr<UBorder> RouteTable;
+	UPROPERTY() TObjectPtr<UTextBlock> RouteTableTitle;
+	UPROPERTY() TObjectPtr<UVerticalBox> RouteRowsBox;
+	UPROPERTY() TObjectPtr<UTextBlock> RouteTableStatus;
+	UPROPERTY() TObjectPtr<UButton> RouteTableCloseBtn;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> RowIndexTexts;
+	UPROPERTY() TArray<TObjectPtr<UEditableTextBox>> RowLatBoxes;
+	UPROPERTY() TArray<TObjectPtr<UEditableTextBox>> RowLonBoxes;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> RowAltTexts;
+	UPROPERTY() TArray<TObjectPtr<UScenarioRouteRowHandler>> RowHandlers;
+	TWeakObjectPtr<UScenarioEntityComponent> TableEntity;
+	void RebuildRouteRows(UScenarioEntityComponent* Entity);
+	void UpdateRouteTable();
+	void SetRouteTableStatus(const FString& Text, const FLinearColor& Color);
 	void UpdateWaypointOverlays();
 };

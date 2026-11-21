@@ -7,6 +7,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
+#include "Components/ScrollBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
@@ -168,6 +169,10 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		ScenarioUI_AddToRow(RouteRow, RouteEditBtn);
 		ScenarioUI_AddToRow(RouteRow, ClearRouteBtn);
 		ScenarioUI_AddToRow(RouteRow, FocusBtn);
+		UTextBlock* TableLabel = nullptr;
+		RouteTableBtn = ScenarioUI_Button(Tree, TEXT("Points table"), &TableLabel);
+		RouteTableLabel = TableLabel;
+		ScenarioUI_AddToRow(RouteRow, RouteTableBtn);
 		AddLine(RouteRow, 10.f);
 
 		// navigation mode
@@ -250,6 +255,8 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		WaypointCloseBtn = ScenarioUI_Button(Tree, TEXT("Close"));
 		ScenarioUI_AddToRow(EdButtons, WaypointApplyBtn);
 		ScenarioUI_AddToRow(EdButtons, WaypointDeleteBtn);
+		WaypointTableBtn = ScenarioUI_Button(Tree, TEXT("Table"));
+		ScenarioUI_AddToRow(EdButtons, WaypointTableBtn);
 		ScenarioUI_AddToRow(EdButtons, WaypointCloseBtn);
 		UVerticalBoxSlot* EdButtonsSlot = EdColumn->AddChildToVerticalBox(EdButtons);
 		EdButtonsSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -261,6 +268,58 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		WaypointEditorSlot = Root->AddChildToCanvas(WaypointEditor);
 		WaypointEditorSlot->SetAutoSize(true);
 		WaypointEditorSlot->SetZOrder(10);
+
+		// ---- route points table (left of the main panel)
+		RouteTable = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("RouteTable"));
+		RouteTable->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.7f));
+		RouteTable->SetPadding(FMargin(12.f));
+		RouteTable->SetVisibility(ESlateVisibility::Collapsed);
+		UVerticalBox* TableColumn = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		RouteTable->SetContent(TableColumn);
+
+		UHorizontalBox* TableTop = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		RouteTableTitle = ScenarioUI_Text(Tree, TEXT("ROUTE"), 18, ScenarioUI_Accent);
+		RouteTableCloseBtn = ScenarioUI_Button(Tree, TEXT("Close"));
+		UHorizontalBoxSlot* TitleSlot = TableTop->AddChildToHorizontalBox(RouteTableTitle);
+		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		TitleSlot->SetVerticalAlignment(VAlign_Center);
+		ScenarioUI_AddToRow(TableTop, RouteTableCloseBtn, 0.f);
+		TableColumn->AddChildToVerticalBox(TableTop);
+
+		// column headers
+		UHorizontalBox* HeaderRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		const auto AddHeader = [Tree, HeaderRow](const TCHAR* Text, float Width)
+		{
+			USizeBox* Cell = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+			Cell->SetWidthOverride(Width);
+			Cell->AddChild(ScenarioUI_Text(Tree, Text, 14, ScenarioUI_Dim));
+			ScenarioUI_AddToRow(HeaderRow, Cell, 6.f);
+		};
+		AddHeader(TEXT("#"), 34.f);
+		AddHeader(TEXT("Lat"), 150.f);
+		AddHeader(TEXT("Lon"), 150.f);
+		AddHeader(TEXT("Alt m"), 64.f);
+		UVerticalBoxSlot* HeaderSlot = TableColumn->AddChildToVerticalBox(HeaderRow);
+		HeaderSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 2.f));
+
+		USizeBox* ScrollSizer = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		ScrollSizer->SetMaxDesiredHeight(440.f);
+		UScrollBox* Scroll = Tree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass());
+		ScrollSizer->AddChild(Scroll);
+		RouteRowsBox = Tree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		Scroll->AddChild(RouteRowsBox);
+		TableColumn->AddChildToVerticalBox(ScrollSizer);
+
+		RouteTableStatus = ScenarioUI_Text(Tree, TEXT("Edit a cell and press Enter. \"lat, lon\" in Lat sets both."), 13, ScenarioUI_Dim);
+		UVerticalBoxSlot* TableStatusSlot = TableColumn->AddChildToVerticalBox(RouteTableStatus);
+		TableStatusSlot->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+
+		UCanvasPanelSlot* TableSlot = Root->AddChildToCanvas(RouteTable);
+		TableSlot->SetAnchors(FAnchors(1.f, 0.f));
+		TableSlot->SetAlignment(FVector2D(1.f, 0.f));
+		TableSlot->SetPosition(FVector2D(-574.f, 20.f));
+		TableSlot->SetAutoSize(true);
+		TableSlot->SetZOrder(3);
 	}
 
 	return Super::RebuildWidget();
@@ -289,6 +348,9 @@ void UScenarioPanelWidget::NativeConstruct()
 	if (WaypointApplyBtn)  WaypointApplyBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointApply);
 	if (WaypointDeleteBtn) WaypointDeleteBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointDelete);
 	if (WaypointCloseBtn)  WaypointCloseBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointClose);
+	if (WaypointTableBtn)  WaypointTableBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointShowTable);
+	if (RouteTableBtn)     RouteTableBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnToggleRouteTable);
+	if (RouteTableCloseBtn) RouteTableCloseBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnRouteTableClose);
 }
 
 void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -301,6 +363,9 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 
 	Ctrl->UpdateFrame();
 	UpdateWaypointOverlays();
+	UpdateRouteTable();
+	if (RouteTableLabel)
+		RouteTableLabel->SetText(FText::FromString(IsRouteTableVisible() ? TEXT("Hide table") : TEXT("Points table")));
 
 	const UScenarioClockSubsystem* Clock = Ctrl->GetClock();
 	const UScenarioEntityComponent* Entity = Ctrl->GetSelectedEntity();
@@ -657,4 +722,238 @@ void UScenarioPanelWidget::OnWaypointClose()
 	EditIndex = INDEX_NONE;
 	if (WaypointEditor)
 		WaypointEditor->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+// ---------------------------------------------------------------------------
+// route points table
+
+void UScenarioRouteRowHandler::OnGo()
+{
+	if (UScenarioPanelWidget* P = Panel.Get())
+		P->RouteTableGo(Index);
+}
+
+void UScenarioRouteRowHandler::OnDelete()
+{
+	if (UScenarioPanelWidget* P = Panel.Get())
+		P->RouteTableDelete(Index);
+}
+
+bool UScenarioPanelWidget::IsRouteTableVisible() const
+{
+	return RouteTable && RouteTable->GetVisibility() != ESlateVisibility::Collapsed;
+}
+
+void UScenarioPanelWidget::SetRouteTableVisible(bool bVisible)
+{
+	if (!RouteTable)
+		return;
+	RouteTable->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bVisible)
+	{
+		TableEntity.Reset(); // force a rebuild for the current selection
+		UpdateRouteTable();
+	}
+}
+
+void UScenarioPanelWidget::OnToggleRouteTable()
+{
+	SetRouteTableVisible(!IsRouteTableVisible());
+}
+
+void UScenarioPanelWidget::OnWaypointShowTable()
+{
+	SetRouteTableVisible(true);
+}
+
+void UScenarioPanelWidget::OnRouteTableClose()
+{
+	SetRouteTableVisible(false);
+}
+
+void UScenarioPanelWidget::SetRouteTableStatus(const FString& Text, const FLinearColor& Color)
+{
+	if (RouteTableStatus)
+	{
+		RouteTableStatus->SetText(FText::FromString(Text));
+		RouteTableStatus->SetColorAndOpacity(FSlateColor(Color));
+	}
+}
+
+void UScenarioPanelWidget::RebuildRouteRows(UScenarioEntityComponent* Entity)
+{
+	TableEntity = Entity;
+	RouteRowsBox->ClearChildren();
+	RowIndexTexts.Reset();
+	RowLatBoxes.Reset();
+	RowLonBoxes.Reset();
+	RowAltTexts.Reset();
+	RowHandlers.Reset();
+
+	if (!Entity)
+		return;
+
+	UWidgetTree* Tree = WidgetTree;
+	for (int32 Index = 0; Index < Entity->Route.Num(); ++Index)
+	{
+		UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		const auto AddCell = [Tree, Row](UWidget* Content, float Width)
+		{
+			USizeBox* Cell = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+			Cell->SetWidthOverride(Width);
+			Cell->AddChild(Content);
+			ScenarioUI_AddToRow(Row, Cell, 6.f);
+		};
+
+		UTextBlock* IndexText = ScenarioUI_Text(Tree, FString::FromInt(Index + 1), 15, FLinearColor::White);
+		UEditableTextBox* LatBox = Tree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass());
+		UEditableTextBox* LonBox = Tree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass());
+		UTextBlock* AltText = ScenarioUI_Text(Tree, TEXT("-"), 14, ScenarioUI_Dim);
+		LatBox->OnTextCommitted.AddUniqueDynamic(this, &UScenarioPanelWidget::OnRouteCellCommitted);
+		LonBox->OnTextCommitted.AddUniqueDynamic(this, &UScenarioPanelWidget::OnRouteCellCommitted);
+
+		UScenarioRouteRowHandler* Handler = NewObject<UScenarioRouteRowHandler>(this);
+		Handler->Panel = this;
+		Handler->Index = Index;
+		UButton* GoBtn = ScenarioUI_Button(Tree, TEXT("Go"));
+		UButton* DelBtn = ScenarioUI_Button(Tree, TEXT("Del"));
+		GoBtn->OnClicked.AddUniqueDynamic(Handler, &UScenarioRouteRowHandler::OnGo);
+		DelBtn->OnClicked.AddUniqueDynamic(Handler, &UScenarioRouteRowHandler::OnDelete);
+
+		AddCell(IndexText, 34.f);
+		AddCell(LatBox, 150.f);
+		AddCell(LonBox, 150.f);
+		AddCell(AltText, 64.f);
+		ScenarioUI_AddToRow(Row, GoBtn, 4.f);
+		ScenarioUI_AddToRow(Row, DelBtn, 0.f);
+
+		UVerticalBoxSlot* RowSlot = RouteRowsBox->AddChildToVerticalBox(Row);
+		RowSlot->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+
+		RowIndexTexts.Add(IndexText);
+		RowLatBoxes.Add(LatBox);
+		RowLonBoxes.Add(LonBox);
+		RowAltTexts.Add(AltText);
+		RowHandlers.Add(Handler);
+	}
+}
+
+void UScenarioPanelWidget::UpdateRouteTable()
+{
+	if (!IsRouteTableVisible() || !RouteRowsBox)
+		return;
+
+	AScenarioControlActor* Ctrl = Control.Get();
+	UScenarioEntityComponent* Entity = Ctrl ? Ctrl->GetSelectedEntity() : nullptr;
+
+	// the table follows the selected entity and its point count
+	if (Entity != TableEntity.Get() || (Entity && Entity->Route.Num() != RowLatBoxes.Num()) || (!Entity && RowLatBoxes.Num() > 0))
+		RebuildRouteRows(Entity);
+
+	if (!Entity)
+	{
+		RouteTableTitle->SetText(FText::FromString(TEXT("ROUTE  (no entity)")));
+		return;
+	}
+
+	const FScenarioEntityState State = Entity->GetEntityState();
+	RouteTableTitle->SetText(FText::FromString(FString::Printf(TEXT("ROUTE  %s   %d point(s)%s"),
+		*State.EntityId, Entity->Route.Num(), Entity->bLoopRoute ? TEXT("   loop") : TEXT(""))));
+
+	UScenarioEntityComponent* HoverEntity = nullptr;
+	int32 HoverIndex = INDEX_NONE;
+	Ctrl->GetHoveredWaypoint(HoverEntity, HoverIndex);
+
+	for (int32 Index = 0; Index < RowLatBoxes.Num(); ++Index)
+	{
+		double Lat, Lon, Alt;
+		if (!ScenarioUI_WaypointGeo(Entity, Index, Lat, Lon, Alt))
+			continue;
+
+		// never overwrite a cell the user is typing in
+		const FString LatStr = FString::Printf(TEXT("%.7f"), Lat);
+		const FString LonStr = FString::Printf(TEXT("%.7f"), Lon);
+		if (!RowLatBoxes[Index]->HasKeyboardFocus() && RowLatBoxes[Index]->GetText().ToString() != LatStr)
+			RowLatBoxes[Index]->SetText(FText::FromString(LatStr));
+		if (!RowLonBoxes[Index]->HasKeyboardFocus() && RowLonBoxes[Index]->GetText().ToString() != LonStr)
+			RowLonBoxes[Index]->SetText(FText::FromString(LonStr));
+		RowAltTexts[Index]->SetText(FText::FromString(FString::Printf(TEXT("%.1f"), Alt)));
+
+		// white = under the mouse in the world, green = current target
+		const bool bHovered = (HoverEntity == Entity && HoverIndex == Index);
+		const bool bTarget = (Index == State.WaypointIndex && !State.bRouteComplete);
+		RowIndexTexts[Index]->SetText(FText::FromString(FString::Printf(TEXT("%s%d"), bTarget ? TEXT(">") : TEXT(""), Index + 1)));
+		RowIndexTexts[Index]->SetColorAndOpacity(FSlateColor(bHovered ? ScenarioUI_Accent : (bTarget ? FLinearColor(0.3f, 1.f, 0.4f) : FLinearColor::White)));
+	}
+}
+
+void UScenarioPanelWidget::OnRouteCellCommitted(const FText& Text, ETextCommit::Type CommitMethod)
+{
+	UScenarioEntityComponent* Entity = TableEntity.Get();
+	if (!Entity || CommitMethod == ETextCommit::OnCleared)
+		return;
+
+	int32 Changed = 0;
+	bool bBad = false;
+	for (int32 Index = 0; Index < RowLatBoxes.Num() && Entity->Route.IsValidIndex(Index); ++Index)
+	{
+		FString LatText = RowLatBoxes[Index]->GetText().ToString();
+		FString LonText = RowLonBoxes[Index]->GetText().ToString();
+		FString Left, Right;
+		if (LatText.Split(TEXT(","), &Left, &Right))
+		{
+			LatText = Left;
+			LonText = Right;
+		}
+
+		double Lat, Lon;
+		const FScenarioGeoPoint& Current = Entity->Route[Index];
+		if (!ScenarioUI_ParseDouble(LatText, Lat) || !ScenarioUI_ParseDouble(LonText, Lon))
+		{
+			bBad = true;
+			RowLatBoxes[Index]->SetText(FText::FromString(FString::Printf(TEXT("%.7f"), Current.Lat)));
+			RowLonBoxes[Index]->SetText(FText::FromString(FString::Printf(TEXT("%.7f"), Current.Lon)));
+			continue;
+		}
+		if (FMath::Abs(Lat - Current.Lat) < 1e-9 && FMath::Abs(Lon - Current.Lon) < 1e-9)
+			continue;
+
+		if (Entity->SetWaypointGeo(Index, Lat, Lon, /*bReplan=*/true))
+		{
+			++Changed;
+			if (EditEntity.Get() == Entity && EditIndex == Index)
+				FillWaypointEditor();
+		}
+		else
+		{
+			bBad = true;
+		}
+	}
+
+	if (bBad)
+		SetRouteTableStatus(TEXT("Invalid coordinates - restored (decimal degrees)"), FLinearColor(1.f, 0.4f, 0.4f));
+	else if (Changed > 0)
+		SetRouteTableStatus(FString::Printf(TEXT("Updated %d point(s)"), Changed), FLinearColor(0.4f, 1.f, 0.4f));
+}
+
+void UScenarioPanelWidget::RouteTableGo(int32 Index)
+{
+	AScenarioControlActor* Ctrl = Control.Get();
+	const UScenarioEntityComponent* Entity = TableEntity.Get();
+	FVector Point;
+	if (Ctrl && Entity && Entity->GetWaypointWorld(Index, Point))
+		Ctrl->FocusOnLocation(Point, 30.f);
+}
+
+void UScenarioPanelWidget::RouteTableDelete(int32 Index)
+{
+	UScenarioEntityComponent* Entity = TableEntity.Get();
+	if (!Entity || !Entity->RemoveWaypoint(Index))
+		return;
+
+	// the editor's index may now point at a different waypoint
+	if (EditEntity.Get() == Entity)
+		OnWaypointClose();
+	SetRouteTableStatus(FString::Printf(TEXT("Deleted point %d"), Index + 1), ScenarioUI_Dim);
+	RebuildRouteRows(Entity);
 }

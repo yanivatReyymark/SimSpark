@@ -76,6 +76,10 @@ public:
 
 	bool IsDraggingWaypoint() const { return DragIndex != INDEX_NONE; }
 
+	/** Moves the viewer to look at a world point from DistanceM away, keeping the current view direction. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario")
+	void FocusOnLocation(const FVector& Target, float DistanceM = 30.f);
+
 	/** Mouse distance (px) at which a waypoint marker counts as under the cursor. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|UI")
 	float WaypointPickRadiusPx = 18.f;

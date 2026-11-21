@@ -295,6 +295,21 @@ void AScenarioControlActor::FocusOnSelected(float DistanceM)
 	PC->SetControlRotation((Target - Eye).Rotation());
 }
 
+void AScenarioControlActor::FocusOnLocation(const FVector& Target, float DistanceM)
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	if (!PC)
+		return;
+
+	const FVector Back = -FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
+	const double Dist = FMath::Max(1.0, static_cast<double>(DistanceM)) * 100.0;
+	const FVector Eye = Target + Back * (Dist * 0.915) + FVector(0.0, 0.0, Dist * 0.40);
+
+	if (APawn* Pawn = PC->GetPawn())
+		Pawn->SetActorLocation(Eye, /*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::TeleportPhysics);
+	PC->SetControlRotation((Target - Eye).Rotation());
+}
+
 void AScenarioControlActor::InitMarkerAssets()
 {
 	SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
