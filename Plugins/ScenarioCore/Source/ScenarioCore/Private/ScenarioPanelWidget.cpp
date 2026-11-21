@@ -185,6 +185,10 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		NavViewBtn = ScenarioUI_Button(Tree, TEXT("NavMesh: Hidden"), &NavLabel);
 		NavViewLabel = NavLabel;
 		ScenarioUI_AddToRow(NavRow, PathModeBtn, 6.f);
+		UTextBlock* ObsLabel = nullptr;
+		ObstaclesBtn = ScenarioUI_Button(Tree, TEXT("Obstacles: ON"), &ObsLabel);
+		ObstaclesLabel = ObsLabel;
+		ScenarioUI_AddToRow(NavRow, ObstaclesBtn, 6.f);
 		ScenarioUI_AddToRow(NavRow, NavViewBtn, 10.f);
 		ScenarioUI_AddToRow(NavRow, PathStatusText);
 		AddLine(NavRow, 8.f);
@@ -343,6 +347,7 @@ void UScenarioPanelWidget::NativeConstruct()
 	if (FocusBtn)      FocusBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnFocus);
 	if (PathModeBtn)   PathModeBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTogglePathPlanning);
 	if (NavViewBtn)    NavViewBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnToggleNavMeshView);
+	if (ObstaclesBtn)  ObstaclesBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnToggleObstacles);
 	if (SaveBtn)       SaveBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnSaveScenario);
 	if (LoadBtn)       LoadBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnLoadScenario);
 	if (WaypointApplyBtn)  WaypointApplyBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointApply);
@@ -417,6 +422,9 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		PathModeLabel->SetText(FText::FromString(Entity->bUsePathPlanning ? TEXT("Path: NavMesh") : TEXT("Path: Direct")));
 		PathStatusText->SetText(FText::FromString(Entity->GetPathStatus()));
 	}
+
+	if (ObstaclesLabel)
+		ObstaclesLabel->SetText(FText::FromString(Entity->bAvoidObstacles ? TEXT("Obstacles: ON") : TEXT("Obstacles: OFF")));
 
 	if (NavViewLabel)
 		NavViewLabel->SetText(FText::FromString(Ctrl->IsNavMeshVisible() ? TEXT("NavMesh: Shown") : TEXT("NavMesh: Hidden")));
@@ -956,4 +964,11 @@ void UScenarioPanelWidget::RouteTableDelete(int32 Index)
 		OnWaypointClose();
 	SetRouteTableStatus(FString::Printf(TEXT("Deleted point %d"), Index + 1), ScenarioUI_Dim);
 	RebuildRouteRows(Entity);
+}
+
+void UScenarioPanelWidget::OnToggleObstacles()
+{
+	if (AScenarioControlActor* Ctrl = Control.Get())
+		if (UScenarioEntityComponent* Entity = Ctrl->GetSelectedEntity())
+			Entity->bAvoidObstacles = !Entity->bAvoidObstacles;
 }

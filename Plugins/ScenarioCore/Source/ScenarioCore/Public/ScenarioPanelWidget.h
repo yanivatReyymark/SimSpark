@@ -71,6 +71,7 @@ protected:
 	UFUNCTION() void OnFocus();
 	UFUNCTION() void OnTogglePathPlanning();
 	UFUNCTION() void OnToggleNavMeshView();
+	UFUNCTION() void OnToggleObstacles();
 	UFUNCTION() void OnSaveScenario();
 	UFUNCTION() void OnLoadScenario();
 	UFUNCTION() void OnWaypointApply();
@@ -113,6 +114,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PathStatusText;
 	UPROPERTY() TObjectPtr<UButton> NavViewBtn;
 	UPROPERTY() TObjectPtr<UTextBlock> NavViewLabel;
+	UPROPERTY() TObjectPtr<UButton> ObstaclesBtn;
+	UPROPERTY() TObjectPtr<UTextBlock> ObstaclesLabel;
 	UPROPERTY() TObjectPtr<UButton> SaveBtn;
 	UPROPERTY() TObjectPtr<UButton> LoadBtn;
 	UPROPERTY() TObjectPtr<UEditableTextBox> ScenarioNameBox;

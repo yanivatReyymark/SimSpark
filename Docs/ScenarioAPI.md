@@ -1,0 +1,211 @@
+# SimSpark — הגדרת ה-API והפרוטוקול (צעד 3.1)
+
+גרסה 0.1 (טיוטה) · 21.11.2026
+
+המסמך מגדיר שתי שכבות תקשורת שמשתמשות באותן רשומות:
+
+| שכבה | מי מדבר | תעבורה | קצב | שלב |
+|---|---|---|---|---|
+| **Scenario API** | מחולל ⇄ שער Web ⇄ דפדפנים | WebSocket, JSON | 10 הרץ | 3 |
+| **Sync Bus** | מחולל ⇄ סימולטורי UUT ⇄ אורקסטרטור / מקליט | UDP ברשת המקומית | 60 הרץ ומעלה | 4 |
+
+העיקרון: רשומה אחת לכל דבר (מצב ישות, שעון, אירוע). ה-API מוסיף פקודות ותפקידים. הפס מוסיף בעלות, קצבים ו-Dead Reckoning.
+
+---
+
+## 1. מוסכמות
+
+| נושא | הגדרה |
+|---|---|
+| מיקום | WGS-84: `lat`, `lon` במעלות עשרוניות (7 ספרות ≈ 1 ס"מ) |
+| גובה | `alt` במטרים, באותו datum של ה-GeoreferenceActor של המפה (גבעת נילי: מקור 115.0 מ'). **פתוח:** MSL או HAE (ראו סעיף 7) |
+| כיוון | `headingDeg`: מצפן, 0 = צפון, עם כיוון השעון, 0–360. `pitchDeg`, `rollDeg`: חיובי = אף למעלה / צד ימין למטה |
+| מהירות | `speedMps` גודל, m/s. וקטור מהירות `velEnu` = ‏[מזרח, צפון, מעלה] במ'/ש' |
+| מסגרת מקומית | ENU משיק לנקודת העיגון של התרחיש (`georeference` בקובץ התרחיש). כל המרה ל-Unreal: X = מזרח, Y = ‑צפון, Z = מעלה, בס"מ |
+| זמן | `simTime`: שניות (double) מתחילת התרחיש, שעון המחולל. `wallMs`: UTC, מילישניות מ-epoch, לצורכי לוג ומדידת השהיה בלבד |
+| מזהים | `entityId`: מחרוזת ייחודית בתרחיש (`Car_01`). `participantId`: מחרוזת ייחודית לתוכנה (`generator`, `uut-ugv1`, `orchestrator`, `recorder`, `gateway`) |
+| גרסה | כל הודעה נושאת `v` (מספר שלם). שינוי לא תואם מעלה את `v` |
+
+---
+
+## 2. רשומות משותפות
+
+### 2.1 EntityState
+
+מצב ישות בנקודת זמן. בקוד: `FScenarioEntityState` (ירחב בהתאם).
+
+```json
+{
+  "entityId": "Car_01",
+  "entityType": "GroundVehicle",
+  "ownerId": "generator",
+  "seq": 1842,
+  "simTime": 30.716,
+  "lat": 32.5541234, "lon": 35.0329876, "alt": 118.4,
+  "headingDeg": 87.5, "pitchDeg": -1.2, "rollDeg": 0.4,
+  "speedMps": 7.9,
+  "velEnu": [7.89, 0.34, -0.05],
+  "dr": "FVW",
+  "route": { "index": 2, "count": 4, "complete": false },
+  "motion": { "blocked": false, "blockedBy": "", "obstacleM": 12.3, "pathStatus": "NavMesh path: 6 pts, 54 m" }
+}
+```
+
+| שדה | חובה | הערה |
+|---|---|---|
+| `entityId`, `entityType`, `ownerId`, `seq`, `simTime`, `lat`, `lon`, `alt`, `headingDeg`, `speedMps` | כן | הבסיס שכל משתתף מבין |
+| `pitchDeg`, `rollDeg`, `velEnu`, `dr` | בפס: כן. ב-API: רשות | נדרשים ל-Dead Reckoning ולגוסטים |
+| `route`, `motion` | רשות | מידע של המחולל לממשק. סימולטורי UUT לא חייבים לשלוח |
+
+`seq` עולה בכל שליחה של אותה ישות. מקבל שמקבל `seq` קטן או שווה לאחרון שראה, מתעלם.
+
+### 2.2 ClockState
+
+```json
+{ "state": "Running", "simTime": 30.716, "timeScale": 1.0, "fixedStepHz": 60, "masterId": "generator", "epochWallMs": 1795290000000 }
+```
+
+`state` ∈ `Stopped`, `Running`, `Paused`. `masterId` הוא בעל השעון (בשלב 3: המחולל; בשלב 4 אפשר להעביר לאורקסטרטור). `epochWallMs` = הזמן האמיתי שבו `simTime` היה 0 בקצב 1 (מתעדכן אחרי Pause ושינוי קצב), כדי שכל משתתף יחשב `simTime` מקומית בין עדכונים.
+
+### 2.3 Event
+
+```json
+{ "eventId": "e-000317", "type": "RouteComplete", "simTime": 95.2, "sourceId": "generator", "entityId": "Car_02", "data": {} }
+```
+
+סוגים בשלב הראשון: `EntityCreated`, `EntityRemoved`, `RouteComplete`, `WaypointReached`, `Blocked`, `Unblocked`, `ScenarioLoaded`, `ClockChanged`. סוג לא מוכר נשמר ומועבר, לא נזרק.
+
+### 2.4 ScenarioDoc
+
+הפורמט הקיים `ScenarioForge/1` (קובץ ב-`Saved/Scenarios`) הוא הרשומה של תרחיש שלם: `georeference`, `clock`, ולכל ישות: `id`, `type`, `actor`, פרמטרי תנועה (`speedMps`, `turnRateDegPerSec`, `arrivalRadiusM`, `alignToTerrain`, `loopRoute`, `avoidObstacles`, `usePathPlanning`, `stepHeightCm`, `maxSlopeDeg`, `stopMarginM`, `brakeDecelMps2`, `accelMps2`), `start {lat, lon, alt, headingDeg}` ו-`route [{lat, lon}]`. ה-API משתמש בו כמו שהוא לשמירה, טעינה והעברת תרחיש.
+
+---
+
+## 3. Scenario API (WebSocket)
+
+### 3.1 חיבור
+
+- הדפדפן מתחבר רק לשער (`wss://<server>/api`). השער מתחבר למחולל (`ws://<generator>:7780/scenario`), ברשת הפנימית בלבד.
+- כל הודעה היא אובייקט JSON עם מעטפת:
+
+```json
+{ "v": 1, "type": "<type>", "id": "c-42", "ts": 1795290000123, "body": { } }
+```
+
+`id` מגיע מהלקוח בפקודות, וחוזר ב-`ack` או ב-`error` של אותה פקודה.
+
+### 3.2 שרת → לקוח
+
+| type | מתי | body |
+|---|---|---|
+| `welcome` | אחרי `hello` מוצלח | `participantId`, `role`, `scenario` (ScenarioDoc), `clock`, `entities` (EntityState[]) |
+| `state` | 10 הרץ בזמן ריצה, 1 הרץ בעצירה | `clock`, `entities` (רק מה שהשתנה מאז ההודעה הקודמת; כל 5 ש' תמונה מלאה) |
+| `event` | כשקורה | Event |
+| `scenario` | אחרי טעינה או שינוי מבנה (ישות נוספה, מסלול השתנה) | ScenarioDoc מלא |
+| `ack` / `error` | תשובה לפקודה | `error`: `code`, `message` |
+
+### 3.3 לקוח → שרת
+
+| type | body | תפקיד מינימלי |
+|---|---|---|
+| `hello` | `token` (מהשער), `client` | כולם |
+| `clock.play` / `clock.pause` / `clock.stop` | — | operator |
+| `clock.setTimeScale` | `timeScale` (0.125–16) | operator |
+| `entity.setMotion` | `entityId`, וכל שילוב של `speedMps`, `usePathPlanning`, `avoidObstacles`, `loopRoute` | operator |
+| `entity.setStartPose` | `entityId`, `lat`, `lon`, `headingDeg` | operator |
+| `route.set` | `entityId`, `route` [{lat, lon}] | operator |
+| `route.add` | `entityId`, `lat`, `lon`, `index` (רשות, ברירת מחדל: סוף) | operator |
+| `route.move` | `entityId`, `index`, `lat`, `lon` | operator |
+| `route.remove` | `entityId`, `index` | operator |
+| `route.clear` | `entityId` | operator |
+| `scenario.list` | — | viewer |
+| `scenario.save` | `name` | operator |
+| `scenario.load` | `name` | operator |
+| `view.focus` | `entityId` או `lat`, `lon` | viewer (משפיע רק על תצוגה במסך המחולל, אם יש) |
+
+כל פקודה עוברת דרך אותן פונקציות שהפאנל ב-Unreal משתמש בהן היום (`SetWaypointGeo`, `RemoveWaypoint`, `SetUsePathPlanning` וכו'), כך שאין שני מסלולי לוגיקה.
+
+### 3.4 תפקידים
+
+| תפקיד | מי | רואה | יכול |
+|---|---|---|---|
+| `viewer` | צופה, מקליט | הכל | רק צפייה ו-`scenario.list` |
+| `uut-operator` | מפעיל UUT | הכל | צפייה. בשלב 4: פקודות לישויות שהסימולטור שלו בעלים עליהן |
+| `operator` | מפעיל המחולל | הכל | כל הפקודות על ישויות המחולל |
+| `admin` | מנהל | הכל | כמו operator, וגם ניהול משתמשים בשער |
+
+השער מנפיק את ה-`token` אחרי התחברות ומכניס את התפקיד לתוכו. המחולל מאמת את ה-token (מפתח משותף עם השער) ולא מכיר משתמשים.
+
+---
+
+## 4. Sync Bus (שלב 4)
+
+### 4.1 תעבורה
+
+- UDP multicast ברשת המקומית: קבוצה `239.192.77.1`, פורט `7781` (ניתן להגדרה). TTL = 1, לא יוצא מהרשת.
+- **פאזה א':** JSON (אותן רשומות כמו למעלה), נוח לדיבוג ו-Wireshark.
+- **פאזה ב':** קידוד בינארי קומפקטי לאותן רשומות (החלטה בצעד 4.1: FlatBuffers או מבנה קבוע). שדה `v` מבדיל בין הקידודים.
+- הודעה אחת ≤ 1,200 בתים (בלי פרגמנטציה).
+
+### 4.2 סוגי הודעות
+
+| type | שולח | קצב |
+|---|---|---|
+| `Join` / `Leave` | כל משתתף | בהצטרפות וביציאה |
+| `Heartbeat` | כל משתתף | 1 הרץ: `participantId`, `role`, רשימת הישויות שבבעלותו |
+| `EntityState` | בעל הישות בלבד | ראו 4.3 |
+| `EntityRemove` | בעל הישות | בהסרה |
+| `ClockSync` | `masterId` | 10 הרץ, ומיד בכל שינוי |
+| `Event` | כל משתתף | כשקורה |
+| `Command` | אורקסטרטור / מחולל | פקודה לבעל ישות (למשל `route.set`), עם `ack` |
+
+### 4.3 בעלות ו-Dead Reckoning
+
+- לכל ישות יש בעלים אחד (`ownerId`). רק הוא שולח `EntityState` שלה. כל השאר יוצרים **ישות רפאים** (ghost) עם מודל והתנגשות, ומזיזים אותה לפי Dead Reckoning בין עדכונים.
+- מודל ברירת מחדל `FVW` (מהירות קבועה במסגרת העולם, כמו ב-DIS): ‎`p(t) = p₀ + v₀·(t − t₀)`‎ ב-ENU. בהמשך: `RVW` עם קצב סיבוב.
+- הבעלים מריץ את אותו מודל על מה ששלח, ושולח עדכון כש:
+  1. שגיאת המיקום > **0.3 מ'**, או שגיאת הכיוון > **2°**, או
+  2. עברו **1 ש'** מהעדכון הקודם (heartbeat לישות נייחת), או
+  3. התחיל או הפסיק לנוע.
+  
+  התקרה: 60 הרץ לישות. ישות שעוברת לרפאים מוחלקת (blend) לעדכון החדש לאורך 100–200 מ"ש במקום לקפוץ.
+- ישות שלא קיבלה עדכון 5 ש' מסומנת כ-stale, ו-10 ש' מוסרת אצל המקבלים.
+
+### 4.4 שעון
+
+- `simTime` בכל הודעה הוא זמן השולח. כל משתתף מחשב `simTime` מקומי מ-`ClockSync` (`epochWallMs`, `timeScale`, `state`).
+- Start, Pause ו-Stop עוברים דרך בעל השעון בלבד: משתתף אחר שולח `Command` לבעל השעון, ולא משנה את השעון שלו.
+- דרישה: הפרש זמן בין משתתפים ≤ 5 מ"ש ברשת המקומית (מדידה בצעד 4.4; NTP/PTP במחשבי ה-HIL).
+
+---
+
+## 5. קצבים, בקצרה
+
+| מה | קצב |
+|---|---|
+| צעד סימולציה במחולל | 60 הרץ קבוע |
+| `state` ל-Web | 10 הרץ בריצה, 1 הרץ בעצירה |
+| `EntityState` בפס | לפי סף DR, עד 60 הרץ לישות, לפחות 1 הרץ |
+| `ClockSync` | 10 הרץ + בכל שינוי |
+| `Heartbeat` | 1 הרץ |
+
+---
+
+## 6. מיפוי לקוד הקיים
+
+| רשומה / פקודה | ב-ScenarioCore היום |
+|---|---|
+| EntityState | `FScenarioEntityState` (חסרים: `ownerId`, `seq`, `pitchDeg`, `rollDeg`, `velEnu`, `dr`, `pathStatus`) |
+| ClockState | `UScenarioClockSubsystem` (`GetRunState`, `GetSimTime`, `GetTimeScale`, `GetFixedStep`) |
+| route.* | `AddWaypointWorld`, `SetWaypointGeo`, `RemoveWaypoint`, `ClearRoute` (צריך להוסיף `AddWaypointGeo(index)`) |
+| entity.setMotion | השדות `SpeedMps`, `bUsePathPlanning` (`SetUsePathPlanning`), `bAvoidObstacles`, `bLoopRoute` |
+| scenario.* | `UScenarioFileLibrary::SaveScenario` / `LoadScenario` / `GetScenarioDirectory` |
+
+---
+
+## 7. שאלות פתוחות
+
+1. **Datum של הגובה**: האם `alt` של העיגון (115.0 מ') הוא מעל פני הים או מעל האליפסואיד? חשוב לסנכרון עם סימולטורי UUT ו-Simulink.
+2. **Simulink**: האם הוא מצטרף לפס ישירות (UDP Send/Receive, קידוד קבוע) או דרך מתאם? משפיע על ההחלטה בין JSON לבינארי.
+3. **אבטחה ברשת הסגורה**: האם צריך הצפנה בשער גם ברשת הפנימית, והאם הפס צריך אימות.
+4. **בעלות על ישויות של UUT**: האם המחולל צריך להיות מסוגל לשלוח פקודות לישויות של UUT (למשל להציב אותן בנקודת התחלה), או שהן תמיד בשליטת הסימולטור שלהן.
