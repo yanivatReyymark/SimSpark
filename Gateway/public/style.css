@@ -1,0 +1,27 @@
+:root { --bg:#0f1419; --panel:#182029; --line:#2a3542; --text:#e6edf3; --dim:#8b98a5; --accent:#ffab00; --ok:#5fd38d; --bad:#ff6b6b; --btn:#1f3a5a; }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.4 system-ui, Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--text); }
+header { display:flex; gap:10px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+header h1 { font-size:16px; margin:0 12px 0 0; color:var(--accent); letter-spacing:.5px; }
+header .spacer { flex:1; }
+main { display:grid; grid-template-columns: 1fr 420px; gap:12px; padding:12px; }
+section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px; }
+h2 { font-size:13px; text-transform:uppercase; color:var(--dim); margin:0 0 8px; letter-spacing:.6px; }
+input, select { background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+input.num { width:110px; } input.short { width:70px; }
+button { background:var(--btn); color:#fff; border:0; border-radius:4px; padding:5px 10px; font:inherit; cursor:pointer; }
+button:hover { filter:brightness(1.2); } button:disabled { opacity:.35; cursor:default; filter:none; }
+table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+th { color:var(--dim); font-weight:500; }
+tr.sel { background:#22303d; }
+.row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+.dim { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+.badge { padding:2px 8px; border-radius:10px; background:#22303d; font-size:12px; }
+#clock { font-size:16px; }
+#log { height:420px; overflow:auto; font:12px/1.35 Consolas, monospace; white-space:pre-wrap; background:#0b1016; padding:6px; border-radius:4px; }
+#log .in { color:#9ecbff; } #log .out { color:#ffd479; } #log .err { color:var(--bad); } #log .ev { color:var(--ok); }
+.login { max-width:340px; margin:12vh auto; }
+.login input { width:100%; margin:4px 0 10px; padding:8px; }
+.login button { width:100%; padding:8px; }
+[hidden] { display:none !important; }

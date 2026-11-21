@@ -1,0 +1,7 @@
+{
+  "listen": { "host": "0.0.0.0", "port": 8443 },
+  "tls": { "pfx": "certs/server.pfx", "passphrase": "simspark", "cert": "certs/server.crt", "key": "certs/server.key" },
+  "generator": { "url": "ws://127.0.0.1:7780/scenario", "token": "" },
+  "dataDir": "data",
+  "sessionHours": 12
+}

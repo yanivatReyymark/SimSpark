@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+'use strict';
+// Stand-in for the Unreal generator's Scenario API, for testing the gateway without Unreal.
+//   node tools/mock-generator.js [port]          (default 7780)
+// One entity drives east at its cruise speed while the clock runs.
+
+const http = require('http');
+const { acceptUpgrade } = require('../lib/ws');
+
+function startMockGenerator(port = 7780, { token = '' } = {}) {
+  const received = [];
+  const clients = new Set();
+  let state = 'Stopped', simTime = 0, timeScale = 1;
+  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, route: [{ lat: 32.555, lon: 35.033 }] };
+
+  const scenarioDoc = () => ({
+    format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
+    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, route: entity.route.map((p) => ({ ...p })) }],
+  });
+  const entityState = () => ({
+    entityId: entity.id, entityType: 'GroundVehicle', ownerId: 'generator', seq: 0, simTime,
+    lat: entity.lat, lon: entity.lon, alt: 115, headingDeg: 90, speedMps: state === 'Running' ? entity.cruise : 0,
+    route: { index: 0, count: entity.route.length, complete: false },
+    motion: { blocked: false, cruiseMps: entity.cruise, usePathPlanning: true, avoidObstacles: true, loopRoute: false },
+  });
+  const clock = () => ({ state, simTime, timeScale, fixedStepHz: 60, masterId: 'generator' });
+  const envelope = (type, body, id) => JSON.stringify(Object.assign({ v: 1, type, ts: Date.now(), body }, id ? { id } : {}));
+
+  const server = http.createServer((req, res) => res.end('mock generator'));
+  server.on('upgrade', (req, socket) => {
+    const ws = acceptUpgrade(req, socket);
+    if (!ws) return;
+    const client = { ws, ready: false };
+    clients.add(client);
+    ws.on('close', () => clients.delete(client));
+    ws.on('message', (text) => {
+      const msg = JSON.parse(text);
+      const b = msg.body || {};
+      received.push(msg);
+      const ack = (extra = {}) => ws.send(envelope('ack', Object.assign({ command: msg.type }, extra), msg.id));
+      switch (msg.type) {
+        case 'hello':
+          if (token && b.token !== token) return ws.send(envelope('error', { code: 'unauthorized', message: 'operator token required' }, msg.id));
+          client.ready = true;
+          return ws.send(envelope('welcome', { participantId: 'generator', role: b.role, apiVersion: 1, scenario: scenarioDoc(), clock: clock(), entities: [entityState()], scenarios: ['a', 'b'] }, msg.id));
+        case 'clock.play': state = 'Running'; return ack();
+        case 'clock.pause': state = 'Paused'; return ack();
+        case 'clock.stop': state = 'Stopped'; simTime = 0; return ack();
+        case 'clock.setTimeScale': timeScale = b.timeScale; return ack();
+        case 'entity.setMotion': if (typeof b.speedMps === 'number') entity.cruise = b.speedMps; return ack();
+        case 'route.add':
+          entity.route.push({ lat: b.lat, lon: b.lon });
+          ack();
+          return broadcast(envelope('scenario', scenarioDoc()));
+        case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
+        case 'scenario.save': return ack({ message: `Saved ${b.name}` });
+        default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));
+      }
+    });
+  });
+
+  function broadcast(text) {
+    for (const c of clients) if (c.ready) c.ws.send(text);
+  }
+
+  const timer = setInterval(() => {
+    if (state === 'Running') {
+      simTime += 0.1 * timeScale;
+      entity.lon += (entity.cruise * 0.1 * timeScale) / 94000;
+    }
+    broadcast(envelope('state', { clock: clock(), entities: [entityState()] }));
+  }, 100);
+
+  return new Promise((resolve) =>
+    server.listen(port, '127.0.0.1', () =>
+      resolve({
+        received,
+        close: () => new Promise((done) => { clearInterval(timer); for (const c of clients) c.ws.close(); server.close(() => done()); }),
+      })
+    )
+  );
+}
+
+if (require.main === module) {
+  const port = +(process.argv[2] || 7780);
+  startMockGenerator(port).then(() => console.log(`mock generator on ws://127.0.0.1:${port}`));
+}
+
+module.exports = { startMockGenerator };

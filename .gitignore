@@ -30,3 +30,8 @@ Docs/~$*
 
 # local content backups
 _Backup/
+
+# Web gateway: local settings, certificates and user data
+Gateway/config.json
+Gateway/certs/
+Gateway/data/
