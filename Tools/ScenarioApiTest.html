@@ -58,7 +58,7 @@
   </section>
 
   <section>
-    <h2>Selected entity: <span id="selName" class="dim">none</span></h2>
+    <h2>Selected entity: <select id="entitySel"></select> <span id="selName" class="dim"></span></h2>
     <div class="row">
       <span class="dim">cruise m/s</span><input id="cruise" class="short" type="number" step="1" min="0">
       <button id="setCruise">Set</button>
@@ -174,13 +174,37 @@ function applyState(b) {
     tr.innerHTML = `<td>${e.entityId}</td><td>${e.lat.toFixed(7)}</td><td>${e.lon.toFixed(7)}</td><td>${e.alt.toFixed(1)}</td>
       <td>${e.headingDeg.toFixed(0)}</td><td>${e.speedMps.toFixed(1)}</td><td>${r.count ? (r.index + 1) + "/" + r.count : "-"}</td>
       <td>${status}</td><td class="dim">${e.seq}</td>`;
-    tr.onclick = () => select(e.entityId);
+    tr.dataset.id = e.entityId;
     tbody.appendChild(tr);
   }
+  fillEntitySelect(Object.keys(entities));
   syncControls();
 }
 
-function select(id) { selected = id; $("selName").textContent = id; $("selName").className = ""; syncControls(true); renderRoute(); }
+// the table is redrawn on every state message, so pick the row on press (a click could
+// start on a row that is replaced before the button is released)
+$("entities").tBodies[0].addEventListener("pointerdown", (ev) => {
+  const tr = ev.target.closest("tr");
+  if (tr && tr.dataset.id) select(tr.dataset.id);
+});
+
+function fillEntitySelect(ids) {
+  const sel = $("entitySel");
+  const current = Array.from(sel.options).map((o) => o.value).join("|");
+  if (current !== ids.join("|")) {
+    sel.innerHTML = "";
+    for (const id of ids) { const o = document.createElement("option"); o.value = o.textContent = id; sel.appendChild(o); }
+  }
+  if (selected && sel.value !== selected) sel.value = selected;
+}
+$("entitySel").onchange = (ev) => select(ev.target.value);
+
+function select(id) {
+  selected = id;
+  $("entitySel").value = id;
+  document.querySelectorAll("#entities tbody tr").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id));
+  syncControls(true); renderRoute();
+}
 
 function syncControls(force) {
   const e = entities[selected]; if (!e) return;
