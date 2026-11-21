@@ -54,19 +54,19 @@ FString UScenarioFileLibrary::ResolveScenarioPath(const FString& ScenarioName)
 	return FPaths::ConvertRelativePathToFull(Path);
 }
 
-bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage)
+TSharedPtr<FJsonObject> UScenarioFileLibrary::BuildScenarioJson(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage)
 {
 	UWorld* World = nullptr;
 	UScenarioClockSubsystem* Clock = ScenarioFile_GetClock(WorldContextObject, World);
 	if (!Clock)
 	{
-		OutMessage = TEXT("Save failed: no scenario clock (not in Play?)");
-		return false;
+		OutMessage = TEXT("no scenario clock (not in Play?)");
+		return nullptr;
 	}
 
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetStringField(TEXT("format"), ScenarioFile_Format);
-	Root->SetStringField(TEXT("name"), FPaths::GetBaseFilename(ResolveScenarioPath(ScenarioName)));
+	Root->SetStringField(TEXT("name"), ScenarioName);
 	Root->SetStringField(TEXT("map"), UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()));
 	Root->SetStringField(TEXT("savedUtc"), FDateTime::UtcNow().ToIso8601());
 
@@ -124,9 +124,22 @@ bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const
 	}
 	Root->SetArrayField(TEXT("entities"), EntitiesJson);
 
+	return Root;
+}
+
+bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage)
+{
+	const TSharedPtr<FJsonObject> Root = BuildScenarioJson(WorldContextObject, FPaths::GetBaseFilename(ResolveScenarioPath(ScenarioName)), OutMessage);
+	if (!Root.IsValid())
+	{
+		OutMessage = TEXT("Save failed: ") + OutMessage;
+		return false;
+	}
+	const int32 EntityCount = Root->GetArrayField(TEXT("entities")).Num();
+
 	FString Text;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
-	if (!FJsonSerializer::Serialize(Root, Writer))
+	if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
 	{
 		OutMessage = TEXT("Save failed: JSON serialization error");
 		return false;
@@ -140,21 +153,13 @@ bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const
 		return false;
 	}
 
-	OutMessage = FString::Printf(TEXT("Saved %d entit%s -> %s"), EntitiesJson.Num(), EntitiesJson.Num() == 1 ? TEXT("y") : TEXT("ies"), *FPaths::GetCleanFilename(Path));
+	OutMessage = FString::Printf(TEXT("Saved %d entit%s -> %s"), EntityCount, EntityCount == 1 ? TEXT("y") : TEXT("ies"), *FPaths::GetCleanFilename(Path));
 	UE_LOG(LogTemp, Log, TEXT("Scenario saved: %s"), *Path);
 	return true;
 }
 
 bool UScenarioFileLibrary::LoadScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage)
 {
-	UWorld* World = nullptr;
-	UScenarioClockSubsystem* Clock = ScenarioFile_GetClock(WorldContextObject, World);
-	if (!Clock)
-	{
-		OutMessage = TEXT("Load failed: no scenario clock (not in Play?)");
-		return false;
-	}
-
 	const FString Path = ResolveScenarioPath(ScenarioName);
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *Path))
@@ -168,6 +173,26 @@ bool UScenarioFileLibrary::LoadScenario(const UObject* WorldContextObject, const
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
 		OutMessage = TEXT("Load failed: invalid JSON");
+		return false;
+	}
+
+	const bool bOk = ApplyScenarioJson(WorldContextObject, Root, FPaths::GetBaseFilename(Path), OutMessage);
+	UE_LOG(LogTemp, Log, TEXT("Scenario loaded: %s - %s"), *Path, *OutMessage);
+	return bOk;
+}
+
+bool UScenarioFileLibrary::ApplyScenarioJson(const UObject* WorldContextObject, const TSharedPtr<FJsonObject>& Root, const FString& Label, FString& OutMessage)
+{
+	if (!Root.IsValid())
+	{
+		OutMessage = TEXT("Load failed: no scenario");
+		return false;
+	}
+	UWorld* World = nullptr;
+	UScenarioClockSubsystem* Clock = ScenarioFile_GetClock(WorldContextObject, World);
+	if (!Clock)
+	{
+		OutMessage = TEXT("Load failed: no scenario clock (not in Play?)");
 		return false;
 	}
 
@@ -286,10 +311,19 @@ bool UScenarioFileLibrary::LoadScenario(const UObject* WorldContextObject, const
 		}
 	}
 
-	OutMessage = FString::Printf(TEXT("Loaded %s: %d entit%s"), *FPaths::GetBaseFilename(Path), Loaded, Loaded == 1 ? TEXT("y") : TEXT("ies"));
+	OutMessage = FString::Printf(TEXT("Loaded %s: %d entit%s"), *Label, Loaded, Loaded == 1 ? TEXT("y") : TEXT("ies"));
 	if (Warnings.Num() > 0)
 		OutMessage += TEXT(" (") + FString::Join(Warnings, TEXT("; ")) + TEXT(")");
 
-	UE_LOG(LogTemp, Log, TEXT("Scenario loaded: %s - %s"), *Path, *OutMessage);
 	return Missing == 0;
+}
+
+TArray<FString> UScenarioFileLibrary::ListScenarios()
+{
+	TArray<FString> Files;
+	IFileManager::Get().FindFiles(Files, *FPaths::Combine(GetScenarioDirectory(), TEXT("*.json")), /*Files=*/true, /*Directories=*/false);
+	for (FString& File : Files)
+		File = FPaths::GetBaseFilename(File);
+	Files.Sort();
+	return Files;
 }

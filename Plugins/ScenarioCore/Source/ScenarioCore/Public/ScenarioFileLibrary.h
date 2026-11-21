@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Dom/JsonObject.h"
 #include "ScenarioFileLibrary.generated.h"
 
 /**
@@ -36,6 +37,16 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Scenario|File", meta = (WorldContext = "WorldContextObject"))
 	static bool LoadScenario(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage);
+
+	/** Names (without .json) of the scenario files in the scenario directory. */
+	UFUNCTION(BlueprintPure, Category = "Scenario|File")
+	static TArray<FString> ListScenarios();
+
+	/** The current scenario as a ScenarioForge/1 JSON object (no file written). Null if not in Play. */
+	static TSharedPtr<FJsonObject> BuildScenarioJson(const UObject* WorldContextObject, const FString& ScenarioName, FString& OutMessage);
+
+	/** Applies a ScenarioForge/1 JSON object to the running level (as LoadScenario does after reading the file). */
+	static bool ApplyScenarioJson(const UObject* WorldContextObject, const TSharedPtr<FJsonObject>& Root, const FString& Label, FString& OutMessage);
 
 	/** <Project>/Saved/Scenarios/ */
 	UFUNCTION(BlueprintPure, Category = "Scenario|File")

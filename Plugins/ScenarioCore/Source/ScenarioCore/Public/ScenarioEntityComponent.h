@@ -128,6 +128,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
 	bool SetWaypointWorld(int32 Index, const FVector& WorldLocation, bool bReplan = true);
 
+	/** Inserts a waypoint at Index (INDEX_NONE or >= count: appends). */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
+	bool InsertWaypointGeo(int32 Index, double Lat, double Lon);
+
 	/** Removes a waypoint; the entity keeps heading to the same next point where possible. */
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Route")
 	bool RemoveWaypoint(int32 Index);

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SimSpark - Scenario API test client</title>
+<style>
+  :root { --bg:#0f1419; --panel:#182029; --line:#2a3542; --text:#e6edf3; --dim:#8b98a5; --accent:#ffab00; --ok:#5fd38d; --bad:#ff6b6b; --btn:#1f3a5a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:8px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 12px 0 0; color:var(--accent); letter-spacing:.5px; }
+  main { display:grid; grid-template-columns: 1fr 420px; gap:12px; padding:12px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin-bottom:12px; }
+  h2 { font-size:13px; text-transform:uppercase; color:var(--dim); margin:0 0 8px; letter-spacing:.6px; }
+  input, select { background:#0b1016; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  input.num { width:110px; } input.short { width:70px; }
+  button { background:var(--btn); color:#fff; border:0; border-radius:4px; padding:5px 10px; font:inherit; cursor:pointer; }
+  button:hover { filter:brightness(1.2); } button:disabled { opacity:.4; cursor:default; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:500; }
+  tr.sel { background:#22303d; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .dim { color:var(--dim); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #status { font-weight:600; } #clock { font-size:16px; }
+  #log { height:420px; overflow:auto; font:12px/1.35 Consolas, monospace; white-space:pre-wrap; background:#0b1016; padding:6px; border-radius:4px; }
+  #log .in { color:#9ecbff; } #log .out { color:#ffd479; } #log .err { color:var(--bad); } #log .ev { color:var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIMSPARK · SCENARIO API</h1>
+  <input id="url" size="28" value="ws://127.0.0.1:7780/scenario">
+  <select id="role"><option>operator</option><option>viewer</option><option>uut-operator</option><option>admin</option></select>
+  <input id="token" placeholder="token (if required)" size="16">
+  <button id="connect">Connect</button>
+  <span id="status" class="dim">disconnected</span>
+</header>
+<main>
+<div>
+  <section>
+    <h2>Clock</h2>
+    <div class="row"><span id="clock" class="dim">-</span></div>
+    <div class="row">
+      <button data-cmd="clock.play">Play</button>
+      <button data-cmd="clock.pause">Pause</button>
+      <button data-cmd="clock.stop">Stop / Reset</button>
+      <span class="dim">time scale</span>
+      <button id="slower">/ 2</button><button id="faster">x 2</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Entities <span class="dim">(click a row to select)</span></h2>
+    <table id="entities"><thead><tr>
+      <th>id</th><th>lat</th><th>lon</th><th>alt</th><th>hdg</th><th>speed</th><th>wp</th><th>status</th><th>seq</th>
+    </tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Selected entity: <span id="selName" class="dim">none</span></h2>
+    <div class="row">
+      <span class="dim">cruise m/s</span><input id="cruise" class="short" type="number" step="1" min="0">
+      <button id="setCruise">Set</button>
+      <label><input type="checkbox" id="pathPlanning"> NavMesh path</label>
+      <label><input type="checkbox" id="avoidObstacles"> Obstacles</label>
+      <label><input type="checkbox" id="loopRoute"> Loop</label>
+      <button id="focus">Focus camera</button>
+    </div>
+    <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row">
+      <input id="addLat" class="num" placeholder="lat"><input id="addLon" class="num" placeholder="lon">
+      <input id="addIndex" class="short" placeholder="index">
+      <button id="addPoint">Add point</button>
+      <button id="clearRoute">Clear route</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Scenario files</h2>
+    <div class="row">
+      <select id="files"></select><button id="refresh">Refresh</button>
+      <input id="saveName" placeholder="name" size="16" value="api_test"><button id="save">Save</button><button id="load">Load selected</button>
+    </div>
+  </section>
+</div>
+
+<div>
+  <section>
+    <h2>Messages <label class="dim" style="text-transform:none"><input type="checkbox" id="showState"> show state</label></h2>
+    <div id="log"></div>
+    <div class="row"><input id="raw" style="flex:1" placeholder='raw: {"type":"scenario.list","body":{}}'><button id="sendRaw">Send</button></div>
+  </section>
+</div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let ws = null, nextId = 1, selected = null, scenario = null, entities = {};
+
+function log(cls, text) {
+  const line = document.createElement("div");
+  line.className = cls;
+  line.textContent = new Date().toISOString().substr(11, 12) + "  " + text;
+  const box = $("log");
+  box.appendChild(line);
+  while (box.childNodes.length > 400) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function send(type, body = {}) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { log("err", "not connected"); return; }
+  const msg = { v: 1, type, id: "c-" + (nextId++), ts: Date.now(), body };
+  ws.send(JSON.stringify(msg));
+  log("out", "→ " + type + " " + JSON.stringify(body));
+}
+
+function connect() {
+  if (ws) { ws.close(); return; }
+  ws = new WebSocket($("url").value);
+  $("status").textContent = "connecting..."; $("status").className = "dim";
+  ws.onopen = () => {
+    $("status").textContent = "connected"; $("status").className = "ok"; $("connect").textContent = "Disconnect";
+    send("hello", { role: $("role").value, token: $("token").value, client: "ScenarioApiTest.html" });
+  };
+  ws.onclose = () => {
+    $("status").textContent = "disconnected"; $("status").className = "dim"; $("connect").textContent = "Connect";
+    ws = null;
+  };
+  ws.onerror = () => { $("status").textContent = "error (is Play running?)"; $("status").className = "bad"; };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+}
+
+function handle(msg) {
+  const b = msg.body || {};
+  switch (msg.type) {
+    case "welcome":
+      log("in", `← welcome: role ${b.role}, ${b.entities.length} entities, api v${b.apiVersion}`);
+      scenario = b.scenario; fillFiles(b.scenarios || []); applyState(b);
+      if (!selected && b.entities.length) select(b.entities[0].entityId);
+      break;
+    case "state":
+      if ($("showState").checked) log("in", "← state " + JSON.stringify(b.clock));
+      applyState(b); break;
+    case "scenario":
+      log("in", "← scenario (structure changed)"); scenario = b; renderRoute(); break;
+    case "event":
+      log("ev", `← event ${b.type} ${b.entityId || ""} ${JSON.stringify(b.data)}`); break;
+    case "ack":
+      log("in", `← ack ${b.command}${b.message ? ": " + b.message : ""}`);
+      if (b.scenarios) fillFiles(b.scenarios);
+      break;
+    case "error":
+      log("err", `← error ${b.code}: ${b.message}`); break;
+    default:
+      log("in", "← " + msg.type + " " + JSON.stringify(b));
+  }
+}
+
+function applyState(b) {
+  const c = b.clock || {};
+  $("clock").textContent = c.state ? `${c.state}   T = ${(+c.simTime).toFixed(1)} s   x${c.timeScale}   (${c.fixedStepHz} Hz)` : "-";
+  $("clock").className = c.state === "Running" ? "ok" : "dim";
+  entities = {};
+  const tbody = $("entities").tBodies[0];
+  tbody.innerHTML = "";
+  for (const e of b.entities || []) {
+    entities[e.entityId] = e;
+    const m = e.motion || {}, r = e.route || {};
+    const status = m.blocked ? `<span class="bad">BLOCKED ${m.blockedBy}</span>` : (r.complete ? "complete" : (m.pathStatus || ""));
+    const tr = document.createElement("tr");
+    if (e.entityId === selected) tr.className = "sel";
+    tr.innerHTML = `<td>${e.entityId}</td><td>${e.lat.toFixed(7)}</td><td>${e.lon.toFixed(7)}</td><td>${e.alt.toFixed(1)}</td>
+      <td>${e.headingDeg.toFixed(0)}</td><td>${e.speedMps.toFixed(1)}</td><td>${r.count ? (r.index + 1) + "/" + r.count : "-"}</td>
+      <td>${status}</td><td class="dim">${e.seq}</td>`;
+    tr.onclick = () => select(e.entityId);
+    tbody.appendChild(tr);
+  }
+  syncControls();
+}
+
+function select(id) { selected = id; $("selName").textContent = id; $("selName").className = ""; syncControls(true); renderRoute(); }
+
+function syncControls(force) {
+  const e = entities[selected]; if (!e) return;
+  const m = e.motion || {};
+  if (force || document.activeElement !== $("cruise")) $("cruise").value = m.cruiseMps;
+  $("pathPlanning").checked = !!m.usePathPlanning;
+  $("avoidObstacles").checked = !!m.avoidObstacles;
+  $("loopRoute").checked = !!m.loopRoute;
+}
+
+function renderRoute() {
+  const tbody = $("route").tBodies[0];
+  tbody.innerHTML = "";
+  const ent = scenario && (scenario.entities || []).find((x) => x.id === selected);
+  if (!ent) return;
+  ent.route.forEach((p, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${i + 1}</td><td><input class="num" value="${p.lat.toFixed(7)}"></td><td><input class="num" value="${p.lon.toFixed(7)}"></td>
+      <td><button>Move</button> <button>Remove</button> <button>Focus</button></td>`;
+    const [lat, lon] = tr.querySelectorAll("input");
+    const [mv, rm, fc] = tr.querySelectorAll("button");
+    mv.onclick = () => send("route.move", { entityId: selected, index: i, lat: +lat.value, lon: +lon.value });
+    rm.onclick = () => send("route.remove", { entityId: selected, index: i });
+    fc.onclick = () => send("view.focus", { lat: +lat.value, lon: +lon.value });
+    tbody.appendChild(tr);
+  });
+}
+
+function fillFiles(names) {
+  const sel = $("files"); sel.innerHTML = "";
+  for (const n of names) { const o = document.createElement("option"); o.textContent = n; sel.appendChild(o); }
+}
+
+$("connect").onclick = connect;
+document.querySelectorAll("[data-cmd]").forEach((b) => (b.onclick = () => send(b.dataset.cmd)));
+$("slower").onclick = () => send("clock.setTimeScale", { timeScale: (lastScale() / 2) });
+$("faster").onclick = () => send("clock.setTimeScale", { timeScale: (lastScale() * 2) });
+function lastScale() { const m = $("clock").textContent.match(/x([\d.]+)/); return m ? +m[1] : 1; }
+$("setCruise").onclick = () => send("entity.setMotion", { entityId: selected, speedMps: +$("cruise").value });
+$("pathPlanning").onchange = (e) => send("entity.setMotion", { entityId: selected, usePathPlanning: e.target.checked });
+$("avoidObstacles").onchange = (e) => send("entity.setMotion", { entityId: selected, avoidObstacles: e.target.checked });
+$("loopRoute").onchange = (e) => send("entity.setMotion", { entityId: selected, loopRoute: e.target.checked });
+$("focus").onclick = () => send("view.focus", { entityId: selected });
+$("addPoint").onclick = () => {
+  const body = { entityId: selected, lat: +$("addLat").value, lon: +$("addLon").value };
+  if ($("addIndex").value !== "") body.index = +$("addIndex").value - 1;
+  send("route.add", body);
+};
+$("clearRoute").onclick = () => send("route.clear", { entityId: selected });
+$("refresh").onclick = () => send("scenario.list");
+$("save").onclick = () => send("scenario.save", { name: $("saveName").value });
+$("load").onclick = () => send("scenario.load", { name: $("files").value });
+$("sendRaw").onclick = () => {
+  try { const m = JSON.parse($("raw").value); send(m.type, m.body || {}); }
+  catch (err) { log("err", "raw: " + err.message); }
+};
+</script>
+</body>
+</html>

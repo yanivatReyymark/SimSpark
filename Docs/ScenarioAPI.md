@@ -1,6 +1,6 @@
 # SimSpark — הגדרת ה-API והפרוטוקול (צעד 3.1)
 
-גרסה 0.2 (טיוטה) · 21.11.2026
+גרסה 0.3 (טיוטה) · 21.11.2026
 
 המסמך מגדיר שתי שכבות תקשורת שמשתמשות באותן רשומות:
 
@@ -55,7 +55,8 @@
 |---|---|---|
 | `entityId`, `entityType`, `ownerId`, `seq`, `simTime`, `lat`, `lon`, `alt`, `headingDeg`, `speedMps` | כן | הבסיס שכל משתתף מבין |
 | `pitchDeg`, `rollDeg`, `velEnu`, `dr` | בפס: כן. ב-API: רשות | נדרשים ל-Dead Reckoning ולגוסטים |
-| `route`, `motion` | רשות | מידע של המחולל לממשק. סימולטורי UUT לא חייבים לשלוח |
+| `route`, `motion` | רשות | מידע של המחולל לממשק. סימולטורי UUT לא חייבים לשלוח. `motion` כולל גם `cruiseMps`, `usePathPlanning`, `avoidObstacles`, `loopRoute` |
+| `geoValid` | רשות | false אם אין עיגון במפה |
 
 `seq` עולה בכל שליחה של אותה ישות. מקבל שמקבל `seq` קטן או שווה לאחרון שראה, מתעלם.
 
@@ -94,27 +95,37 @@
 
 `id` מגיע מהלקוח בפקודות, וחוזר ב-`ack` או ב-`error` של אותה פקודה.
 
+**מימוש (צעד 3.2):** `UScenarioApiSubsystem` ב-ScenarioCore. נפתח אוטומטית ב-Play (Game / PIE) על פורט 7780, כל path מתקבל. הגדרות ב-`DefaultGame.ini`:
+
+```ini
+[/Script/ScenarioCore.ScenarioApi]
+Port=7780
+OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד (פיתוח בלבד)
+```
+
+או בשורת הפקודה: `-ScenarioApiPort=`, `-ScenarioApiToken=`, `-ScenarioApiOff`. GET רגיל (בלי WebSocket) מחזיר שורת טקסט, לבדיקה מהדפדפן. לקוח בדיקה: `Tools/ScenarioApiTest.html`.
+
 ### 3.2 שרת → לקוח
 
 | type | מתי | body |
 |---|---|---|
-| `welcome` | אחרי `hello` מוצלח | `participantId`, `role`, `scenario` (ScenarioDoc), `clock`, `entities` (EntityState[]) |
-| `state` | 10 הרץ בזמן ריצה, 1 הרץ בעצירה | `clock`, `entities` (רק מה שהשתנה מאז ההודעה הקודמת; כל 5 ש' תמונה מלאה) |
+| `welcome` | אחרי `hello` מוצלח | `participantId`, `role`, `apiVersion`, `scenario` (ScenarioDoc), `clock`, `entities` (EntityState[]), `scenarios` (שמות קבצים) |
+| `state` | 10 הרץ בזמן ריצה, 1 הרץ בעצירה, ומיד אחרי פקודה | `clock`, `entities` (בגרסה זו תמיד כל הישויות; שליחת שינויים בלבד כשיהיו הרבה ישויות) |
 | `event` | כשקורה | Event |
 | `scenario` | אחרי טעינה או שינוי מבנה (ישות נוספה, מסלול השתנה) | ScenarioDoc מלא |
-| `ack` / `error` | תשובה לפקודה | `error`: `code`, `message` |
+| `ack` / `error` | תשובה לפקודה | `ack`: `command` ותוצאה אם יש (`scenarios`, `message`). `error`: `code` (`bad_json`, `not_ready`, `bad_role`, `unauthorized`, `forbidden`, `bad_request`), `message` |
 
 ### 3.3 לקוח → שרת
 
 | type | body | תפקיד מינימלי |
 |---|---|---|
-| `hello` | `token` (מהשער), `client` | כולם |
+| `hello` | `role`, `token` (מהשער), `client` | כולם |
 | `clock.play` / `clock.pause` / `clock.stop` | — | operator |
 | `clock.setTimeScale` | `timeScale` (0.125–16) | operator |
 | `entity.setMotion` | `entityId`, וכל שילוב של `speedMps`, `usePathPlanning`, `avoidObstacles`, `loopRoute` | operator |
 | `entity.setStartPose` | `entityId`, `lat`, `lon`, `headingDeg` | operator |
 | `route.set` | `entityId`, `route` [{lat, lon}] | operator |
-| `route.add` | `entityId`, `lat`, `lon`, `index` (רשות, ברירת מחדל: סוף) | operator |
+| `route.add` | `entityId`, `lat`, `lon`, `index` (רשות, מבוסס 0, ברירת מחדל: סוף). הכנסה לפני היעד הנוכחי לא משנה את היעד | operator |
 | `route.move` | `entityId`, `index`, `lat`, `lon` | operator |
 | `route.remove` | `entityId`, `index` | operator |
 | `route.clear` | `entityId` | operator |
@@ -219,9 +230,9 @@
 |---|---|
 | EntityState | `FScenarioEntityState` (חסרים: `ownerId`, `seq`, `pitchDeg`, `rollDeg`, `velEnu`, `dr`, `pathStatus`) |
 | ClockState | `UScenarioClockSubsystem` (`GetRunState`, `GetSimTime`, `GetTimeScale`, `GetFixedStep`) |
-| route.* | `AddWaypointWorld`, `SetWaypointGeo`, `RemoveWaypoint`, `ClearRoute` (צריך להוסיף `AddWaypointGeo(index)`) |
+| route.* | `InsertWaypointGeo`, `SetWaypointGeo`, `RemoveWaypoint`, `ClearRoute` |
 | entity.setMotion | השדות `SpeedMps`, `bUsePathPlanning` (`SetUsePathPlanning`), `bAvoidObstacles`, `bLoopRoute` |
-| scenario.* | `UScenarioFileLibrary::SaveScenario` / `LoadScenario` / `GetScenarioDirectory` |
+| scenario.* | `UScenarioFileLibrary::SaveScenario` / `LoadScenario` / `ListScenarios` / `BuildScenarioJson` |
 
 ---
 

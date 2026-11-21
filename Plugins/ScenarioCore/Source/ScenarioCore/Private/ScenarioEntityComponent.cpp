@@ -357,6 +357,36 @@ bool UScenarioEntityComponent::SetWaypointWorld(int32 Index, const FVector& Worl
 	return SetWaypointGeo(Index, Lat, Lon, bReplan);
 }
 
+bool UScenarioEntityComponent::InsertWaypointGeo(int32 Index, double Lat, double Lon)
+{
+	if (Lat < -90.0 || Lat > 90.0 || Lon < -180.0 || Lon > 180.0)
+		return false;
+
+	FScenarioGeoPoint Point;
+	Point.Lat = Lat;
+	Point.Lon = Lon;
+	if (Index < 0 || Index >= Route.Num())
+	{
+		Index = Route.Num();
+		Route.Add(Point);
+	}
+	else
+	{
+		Route.Insert(Point, Index);
+		if (Index <= TargetIndex && !bRouteComplete)
+			++TargetIndex; // keep heading to the same point
+	}
+
+	if (bRouteComplete)
+	{
+		// extending a finished route resumes driving toward the new point
+		bRouteComplete = false;
+		TargetIndex = Index;
+	}
+	InvalidatePath();
+	return true;
+}
+
 bool UScenarioEntityComponent::RemoveWaypoint(int32 Index)
 {
 	if (!Route.IsValidIndex(Index))

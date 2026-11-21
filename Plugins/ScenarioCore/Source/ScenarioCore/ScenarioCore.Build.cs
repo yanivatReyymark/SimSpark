@@ -9,6 +9,6 @@ public class ScenarioCore : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "GeoreferencedViewer", "NavigationSystem" });
 
 		// run-control panel is built in C++ (no Widget Blueprint)
-		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "Slate", "SlateCore", "Json" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "Slate", "SlateCore", "Json", "Sockets", "Networking" });
 	}
 }

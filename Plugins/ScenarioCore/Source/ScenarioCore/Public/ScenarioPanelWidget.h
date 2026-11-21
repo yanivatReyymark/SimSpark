@@ -120,6 +120,7 @@ private:
 	UPROPERTY() TObjectPtr<UButton> LoadBtn;
 	UPROPERTY() TObjectPtr<UEditableTextBox> ScenarioNameBox;
 	UPROPERTY() TObjectPtr<UTextBlock> FileStatusText;
+	UPROPERTY() TObjectPtr<UTextBlock> ApiStatusText;
 
 	// hover tooltip (follows the mouse over a waypoint)
 	UPROPERTY() TObjectPtr<UBorder> WaypointTip;

@@ -18,6 +18,7 @@
 #include "ScenarioControlActor.h"
 #include "ScenarioEntityComponent.h"
 #include "ScenarioFileLibrary.h"
+#include "ScenarioApiSubsystem.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Misc/DefaultValueHelper.h"
 #include "RealscapeGeoLibrary.h"
@@ -212,6 +213,8 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 
 		FileStatusText = ScenarioUI_Text(Tree, TEXT("Scenarios: Saved/Scenarios/"), 13, ScenarioUI_Dim);
 		AddLine(FileStatusText, 4.f);
+		ApiStatusText = ScenarioUI_Text(Tree, TEXT("API: -"), 13, ScenarioUI_Dim);
+		AddLine(ApiStatusText, 2.f);
 
 		// ---- waypoint hover tooltip
 		WaypointTip = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("WaypointTip"));
@@ -367,6 +370,11 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		return;
 
 	Ctrl->UpdateFrame();
+	if (ApiStatusText && GetWorld())
+	{
+		if (const UScenarioApiSubsystem* Api = GetWorld()->GetSubsystem<UScenarioApiSubsystem>())
+			ApiStatusText->SetText(FText::FromString(Api->GetStatusText()));
+	}
 	UpdateWaypointOverlays();
 	UpdateRouteTable();
 	if (RouteTableLabel)
