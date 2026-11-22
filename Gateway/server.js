@@ -263,7 +263,7 @@ class Gateway {
 
     // static files; the app itself needs a session
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
-    if (file === '/index.html' && !user) {
+    if ((file === '/index.html' || file === '/classic.html') && !user) {
       res.writeHead(302, { Location: '/login.html' });
       return res.end();
     }

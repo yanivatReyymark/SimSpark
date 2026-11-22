@@ -14,6 +14,8 @@
     "ws.settings": ["Settings", "הגדרות"],
     "top.generator": ["generator", "מחולל"],
     "top.logout": ["Log out", "יציאה"],
+    "top.classic": ["Classic", "ממשק קלאסי"],
+    "top.classicTip": ["Switch to the original interface", "מעבר לממשק המקורי"],
     "map.toggle3dTip": ["Switch between the 2D map and the 3D view (V)", "מעבר בין מפה דו-ממדית לתלת-ממד (V)"],
     "map.pan": ["Pan", "ניווט"],
     "map.panTip": ["Drag to pan, wheel to zoom, drag a point to move it", "גרירה להזזה, גלגלת לזום, גרירת נקודה להזזתה"],

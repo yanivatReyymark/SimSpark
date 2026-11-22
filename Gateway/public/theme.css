@@ -147,3 +147,5 @@ body.rtl .panel-body #log { text-align: left; }
 body.rtl .menu, body.rtl .menu button { direction: rtl; text-align: right; }
 .shell .panel, .shell .playbar { margin: 0; }
 .shell .topbar h1 { display: none; }
+.shell .ui-switch { background: var(--c-btn); border: 1px solid rgba(110, 170, 230, .25); border-radius: var(--radius-sm); color: var(--c-text); text-decoration: none; padding: 5px 10px; font-size: 13px; }
+.shell .ui-switch:hover { background: var(--c-btn-hover); }

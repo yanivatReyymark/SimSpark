@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>SimSpark - Scenario Generator</title>
+<script src="ui-choice.js"></script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="theme.css">
 <link rel="icon" href="favicon.svg">
@@ -44,6 +45,7 @@
   <span class="session">
     <span class="chip"><span data-i18n="top.generator">generator</span>: <span id="gen" class="bad">-</span></span>
     <span id="clockTop" class="dim" hidden></span>
+    <a id="uiSwitch" class="icon-btn ui-switch" href="/classic.html" data-i18n="top.classic" data-i18n-title="top.classicTip" title="Switch to the original interface">Classic</a>
     <button id="langBtn" class="icon-btn" title="עברית / English"><svg><use href="#i-globe"/></svg><span id="langLabel">EN</span></button>
     <span id="who" class="badge">-</span>
     <button id="logout" class="icon-btn"><svg><use href="#i-logout"/></svg><span data-i18n="top.logout">Log out</span></button>

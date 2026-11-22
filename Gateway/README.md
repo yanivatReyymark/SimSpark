@@ -45,6 +45,13 @@ the server.
 **Closed network:** `make-offline-package.ps1 -NodeInstaller <node-v22-x64.msi>` builds a folder to
 carry over; the full procedure is in `Docs/ClosedNetwork.md` (Hebrew).
 
+## Two interfaces
+
+The new interface (step 5) is at `/`; the original one is kept at `/classic.html`. Each has a
+button to switch to the other (**Classic** / **New interface**), and `/` opens the one used last
+in that browser (`/?ui=new` always opens the new one). Both use the same `app.js`, so commands
+and behaviour are the same.
+
 ## 3D view
 
 The **3D** button on the map (or the V key) switches between the 2D map and a 3D view of the same
