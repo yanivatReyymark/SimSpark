@@ -59,3 +59,4 @@ button.on { background:#b36b00; }
 .map-toolbar, .map-status, .map-hint { z-index:5; }
 #view3dBtn.on { background:#b36b00; }
 body.in3d #modePan, body.in3d #modeAdd, body.in3d #fit { display:none; }
+.view3d-notice { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); max-width:520px; background:rgba(15,20,25,.92); color:#ffd75a; padding:14px 18px; border-radius:8px; font-size:15px; line-height:1.4; text-align:center; }

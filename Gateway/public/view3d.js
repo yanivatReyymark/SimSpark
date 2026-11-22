@@ -59,6 +59,10 @@ export class View3D {
     container.appendChild(this.cross);
     this.help = document.createElement("div");
     this.help.className = "view3d-help";
+    this.notice = document.createElement("div");
+    this.notice.className = "view3d-notice";
+    this.notice.hidden = true;
+    container.appendChild(this.notice);
     this.help.innerHTML = "Click: capture mouse (Esc frees) · Right-drag: look · <b>WASD</b> move · <b>Space/E</b> up · <b>C/Q</b> down · <b>Shift</b> fast · wheel: speed · <b>F</b> fly to selected · <b>G</b> follow";
     container.appendChild(this.help);
 
@@ -119,7 +123,8 @@ export class View3D {
       this._status("");
       if (!this._placed) this.lookAtEN(info.west + (info.cols - 1) * info.spacingM / 2, info.north - (info.rows - 1) * info.spacingM / 2, 350);
     } catch (err) {
-      this._status("No 3D terrain for this map yet: in Unreal press Play, then \"Export 3D\" in the panel's Web row.");
+      this._status("No 3D terrain for this map yet. In Unreal: Play, then \"Export 3D\" in the panel's Web row. Then press 2D and 3D again here (or reload the page).");
+      this._noTerrain = true;
       console.log("[3d]", err);
       return;
     }
@@ -144,6 +149,7 @@ export class View3D {
 
   show(on) {
     this.visible = on;
+    if (on && this._noTerrain && this.map) { this._noTerrain = false; this.setMap(this.map); } // exported meanwhile?
     this.container.hidden = !on;
     if (on) { this._resize(); this._syncEntities(); this.canvas.focus(); }
     else if (document.pointerLockElement === this.canvas) document.exitPointerLock();
@@ -517,5 +523,9 @@ export class View3D {
     this.camera.updateProjectionMatrix();
   }
 
-  _status(text) { if (this.opt.onStatus) this.opt.onStatus(text); this.help.hidden = !!text; if (text) this.hud.textContent = text; }
+  _status(text) {
+    if (this.opt.onStatus) this.opt.onStatus(text);
+    this.notice.textContent = text;
+    this.notice.hidden = !text;
+  }
 }
