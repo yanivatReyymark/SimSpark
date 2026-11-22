@@ -306,9 +306,9 @@ bool UScenarioTerrainExport::ExportForWeb(const UObject* WorldContextObject, flo
 							const int32 FirstIndex = GeoIndices.Num();
 							const int32 NumVerts = Positions.GetNumVertices();
 							bool bOk = true;
-							for (int32 V = 0; V < NumVerts && bOk; ++V)
+							for (int32 Vi = 0; Vi < NumVerts && bOk; ++Vi)
 							{
-								const FVector P = T.TransformPosition(FVector(Positions.VertexPosition(V)));
+								const FVector P = T.TransformPosition(FVector(Positions.VertexPosition(Vi)));
 								double VLat, VLon, VAlt, VE, VN;
 								bOk = URealscapeGeoLibrary::WorldToGeo(World, P, VLat, VLon, VAlt);
 								Frame.ToEN(VLat, VLon, VE, VN);
