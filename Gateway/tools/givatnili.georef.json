@@ -4,14 +4,14 @@
     "lon": 35.032441315466
   },
   "affine": [
-    0.07064519593642629,
-    -0.0005555325049632985,
-    -183.84792673176946,
-    -0.0005555325049632985,
-    -0.07064519593642629,
-    256.16449440171994
+    0.07030351383748759,
+    -0.001221796978960827,
+    -180.2010566575527,
+    -0.001221796978960827,
+    -0.07030351383748759,
+    255.44201947144538
   ],
-  "note": "fit 2026-11-22: Unreal/photo matches (pit, compound, portals) + 3 points calibrated by Yaniv near the pit (weight 3); ~3 m rms",
+  "note": "2026-11-22: calibrated by Yaniv in the map, 3 entities ~250 m apart (Car_02 by the pit, Car_03 south of the tunnel portal, Car_04 by the container compound), rms 0.77 m",
   "points": [
     {
       "x": 1980.5458715074324,
