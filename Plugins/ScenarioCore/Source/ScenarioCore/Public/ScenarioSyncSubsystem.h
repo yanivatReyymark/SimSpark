@@ -5,9 +5,12 @@
 #include "ScenarioTypes.h"
 #include "ScenarioSyncSubsystem.generated.h"
 
+class AScenarioGhostActor;
 class FSocket;
+struct FCollisionQueryParams;
 class FInternetAddr;
 class UScenarioEntityComponent;
+class UStaticMesh;
 
 /** An entity owned by another participant on the sync bus (Docs/SyncBus.md). */
 USTRUCT(BlueprintType)
@@ -35,6 +38,13 @@ struct SCENARIOCORE_API FScenarioForeignEntity
 	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") bool bStale = false;
 	/** Sender's simulation time of the state. */
 	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") double SimTime = 0.0;
+	/** Body box from EntityInfo (true) or the default for the entity type (false). */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") bool bHasBody = false;
+	/** Body box in the travel frame relative to the reported position (m: X forward, Y right, Z up). */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") FVector BodyMinM = FVector(-2.25, -0.95, -0.5);
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") FVector BodyMaxM = FVector(2.25, 0.95, 1.0);
+	/** Model hint from the sender (asset path or name), may be empty. */
+	UPROPERTY(BlueprintReadOnly, Category = "Scenario|Sync") FString Model;
 
 	uint32 EntitySeq = 0;
 	/** FPlatformTime::Seconds() at reception. */
@@ -56,6 +66,10 @@ struct SCENARIOCORE_API FScenarioForeignEntity
  *   ClockMaster=True         -SyncClockMaster=0|1
  *   Group=239.192.77.1       -SyncGroup=
  *   Port=7781                -SyncPort=
+ *   Ghosts=True              -SyncNoGhosts     (step 4.2: local stand-ins with collision)
+ *   UseSenderModels=True     load the sender's mesh path when this project has it
+ *   SnapGhostsToGround=True  ground entities off the local terrain by > 1 m are put on it
+ *   +GhostMesh=GroundVehicle,/Game/Path/SM_Car.SM_Car,0   (type, mesh, yaw deg) - overrides
  */
 UCLASS()
 class SCENARIOCORE_API UScenarioSyncSubsystem : public UTickableWorldSubsystem
@@ -92,6 +106,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Scenario|Sync")
 	FString GetStatusText() const;
 
+	/** Adds every ghost to the ignore list (ground probes, cursor picking). */
+	void IgnoreGhosts(FCollisionQueryParams& Params) const;
+
+	UFUNCTION(BlueprintPure, Category = "Scenario|Sync")
+	int32 GetGhostCount() const { return Ghosts.Num(); }
+
+	/** Default body (m) for an entity type when no EntityInfo arrived. */
+	static void DefaultBodyForType(const FString& EntityType, FVector& OutMinM, FVector& OutMaxM);
+
 private:
 	struct FSentState
 	{
@@ -101,6 +124,29 @@ private:
 		bool bMoving = false;
 		double At = -1.0;
 		uint32 Seq = 0;
+	};
+
+	struct FForeignInfo
+	{
+		FString EntityType;
+		FString Model;
+		FVector MinM = FVector::ZeroVector;
+		FVector MaxM = FVector::ZeroVector;
+		uint32 Version = 0;
+	};
+
+	struct FGhostSlot
+	{
+		TWeakObjectPtr<AScenarioGhostActor> Actor;
+		uint32 BodyVersion = MAX_uint32;
+		uint32 LastEntitySeq = 0;
+	};
+
+	struct FGhostMeshRule
+	{
+		FString EntityType;
+		FString MeshPath;
+		float YawDeg = 0.f;
 	};
 
 	struct FParticipant
@@ -113,6 +159,11 @@ private:
 	void HandleDatagram(const uint8* Data, int32 Size);
 	void PublishEntities(double Now);
 	void PublishHeartbeat(double Now);
+	void PublishInfo(double Now);
+	void UpdateGhosts(float DeltaTime);
+	void DestroyGhosts();
+	void SnapGhostToGround(FVector& Location, double BodyBottomCm) const;
+	UStaticMesh* ResolveGhostMesh(const FScenarioForeignEntity& Entity, float& OutYawDeg);
 	void PublishClock(double Now, bool bForce);
 	void Expire(double Now);
 	bool ForeignWithin(const FVector& World, double RadiusCm, double Now) const;
@@ -137,6 +188,15 @@ private:
 	TMap<FString, FSentState> Sent;                 // by own entity id
 	TMap<FString, FScenarioForeignEntity> Foreign;  // by "owner/entity"
 	TMap<FString, FParticipant> Participants;       // by participant id
+	TMap<FString, FForeignInfo> Infos;              // by "owner/entity"
+	TMap<FString, FGhostSlot> Ghosts;               // by "owner/entity"
+	/** Mesh path -> mesh; null marks a path that did not load (not retried). */
+	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> MeshCache;
+	TArray<FGhostMeshRule> GhostMeshRules;
+	bool bGhosts = true;
+	bool bUseSenderModels = true;
+	bool bSnapGhostsToGround = true;
+	double LastInfo = -100.0;
 
 	// rates for the status line
 	int32 SentCount = 0;

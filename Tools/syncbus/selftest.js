@@ -12,6 +12,8 @@ const samples = [
   { type: 'EntityRemove', seq: 9, simTime: 13, source: 'uut-1', entityId: 'UUT_01' },
   { type: 'ClockSync', seq: 10, simTime: 13, source: 'generator', state: 'Running', timeScale: 2, fixedStepHz: 60, epochWallMs: 1795299990000 },
   { type: 'Event', seq: 11, simTime: 13, source: 'generator', event: { type: 'RouteComplete', entityId: 'Car_02' } },
+  { type: 'EntityInfo', seq: 13, simTime: 13, source: 'generator', entityId: 'Car_01', entityType: 'GroundVehicle', model: '/Game/Cars/SM_Car.SM_Car',
+    bodyMin: [-2.25, -0.875, -0.5], bodyMax: [2.5, 0.875, 1.25] },
   { type: 'Command', seq: 12, simTime: 13, source: 'orchestrator', target: 'uut-1', command: { type: 'clock.play', id: 'o1', body: {} } },
 ];
 for (const m of samples) {

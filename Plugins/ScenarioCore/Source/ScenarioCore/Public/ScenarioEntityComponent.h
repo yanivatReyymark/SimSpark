@@ -154,6 +154,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Scenario|Entity")
 	FString GetResolvedEntityId() const;
 
+	/** Body box in the travel frame relative to the pivot (cm), measured on BeginPlay. */
+	FBox GetBodyBoxTravel() const { return BodyBoxTravel; }
+
 	/** Initial pose (where Stop / Reset returns to), in geographic terms. False if no georeference. */
 	UFUNCTION(BlueprintPure, Category = "Scenario|Entity")
 	bool GetStartPose(double& OutLat, double& OutLon, double& OutAlt, float& OutHeadingDeg) const;

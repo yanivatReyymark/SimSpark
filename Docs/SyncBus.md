@@ -96,6 +96,48 @@ Receivers keep the newest by entity sequence number, extrapolate with the DR mod
 | str8 | target participant id |
 | u16-str | command JSON (`{ "type": "route.set", "id": "...", "body": { ... } }`) |
 
+### 7 EntityInfo (owner, every 2 s per entity) — step 4.2
+
+| type | field | unit |
+|---|---|---|
+| str8 | entity id | |
+| str8 | entity type | |
+| str8 | model hint | asset path (`/Game/...`) or name; may be empty |
+| f32 × 3 | body box min: forward, right, up | m, travel frame, relative to the reported position |
+| f32 × 3 | body box max: forward, right, up | m |
+
+The box is what the other participants collide with. Until it arrives, receivers use a default
+for the entity type (car 4.5 × 1.9 × 1.5 m, person 0.6 × 0.6 × 1.8 m, drone 1 × 1 × 0.4 m).
+
+## Ghosts (step 4.2)
+
+Every receiver keeps a local stand-in (ghost) for each foreign entity:
+
+* **Collision** — a box of the body size that blocks queries on every channel. The obstacle
+  sweep of the local entities sees it, so a generator vehicle stops `StopMarginM` (1 m) in front
+  of a UUT and reports `Blocked` with `by: "UUT_01 @ uut-test"`. Ghosts never feed the NavMesh
+  and are never ground to stand on.
+* **Pose** — the dead-reckoned position, every frame. When a new state makes the prediction
+  jump, only the visual blends in (0.15 s); the collision box is always at the best estimate.
+  Ground entities whose altitude is off the local terrain by more than 1 m are put on it.
+* **Visual** — a mesh fitted into the box: a configured mesh per entity type, else the sender's
+  model hint if this project has that asset, else a translucent purple box. Grey when stale.
+  A label shows `entity (owner)`.
+* Removed with the entity (EntityRemove, or 10 s of silence).
+
+Unreal settings (`[/Script/ScenarioCore.ScenarioSync]`):
+
+```ini
+Ghosts=True                ; -SyncNoGhosts on the command line turns them off
+UseSenderModels=True
+SnapGhostsToGround=True
++GhostMesh=GroundVehicle,/Game/Vehicles/SM_Jeep.SM_Jeep,0   ; type, mesh, yaw (deg) to turn the mesh forward to +X
+```
+
+Limits: the sweep looks along the direction of travel, so a foreign entity hitting a stopped
+local vehicle from the side or behind is that simulator's job (its own sensors see the
+generator's vehicles through its ghosts — step 4.3).
+
 ## Sizes and rates
 
 EntityState is about 130 bytes. 20 vehicles at 60 Hz in proximity mode: 156 kB/s — negligible

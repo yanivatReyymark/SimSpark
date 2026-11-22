@@ -1,5 +1,6 @@
 #include "ScenarioSyncSubsystem.h"
 
+#include "CollisionQueryParams.h"
 #include "Common/UdpSocketBuilder.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -11,7 +12,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DateTime.h"
 #include "Misc/Parse.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "RealscapeGeoLibrary.h"
+#include "ScenarioGhostActor.h"
 #include "ScenarioClockSubsystem.h"
 #include "ScenarioEntityComponent.h"
 #include "Sockets.h"
@@ -36,7 +40,9 @@ namespace
 		MsgClockSync = 4,
 		MsgEvent = 5,
 		MsgCommand = 6,
+		MsgEntityInfo = 7,
 	};
+	constexpr double ScenarioSync_InfoInterval = 2.0;
 
 	// dead-reckoning send rules (Docs/SyncBus.md)
 	constexpr double ScenarioSync_PosThresholdCm = 30.0;
@@ -142,10 +148,29 @@ void UScenarioSyncSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		GConfig->GetBool(ScenarioSync_Section, TEXT("ClockMaster"), bClockMaster, GGameIni);
 		GConfig->GetString(ScenarioSync_Section, TEXT("Group"), GroupText, GGameIni);
 		GConfig->GetInt(ScenarioSync_Section, TEXT("Port"), Port, GGameIni);
+		GConfig->GetBool(ScenarioSync_Section, TEXT("Ghosts"), bGhosts, GGameIni);
+		GConfig->GetBool(ScenarioSync_Section, TEXT("UseSenderModels"), bUseSenderModels, GGameIni);
+		GConfig->GetBool(ScenarioSync_Section, TEXT("SnapGhostsToGround"), bSnapGhostsToGround, GGameIni);
+
+		TArray<FString> Rules;
+		GConfig->GetArray(ScenarioSync_Section, TEXT("GhostMesh"), Rules, GGameIni);
+		for (const FString& Rule : Rules)
+		{
+			TArray<FString> Parts;
+			Rule.ParseIntoArray(Parts, TEXT(","), /*InCullEmpty=*/true);
+			if (Parts.Num() < 2)
+				continue;
+			FGhostMeshRule& Added = GhostMeshRules.AddDefaulted_GetRef();
+			Added.EntityType = Parts[0].TrimStartAndEnd();
+			Added.MeshPath = Parts[1].TrimStartAndEnd();
+			Added.YawDeg = Parts.Num() > 2 ? FCString::Atof(*Parts[2].TrimStartAndEnd()) : 0.f;
+		}
 	}
 	const TCHAR* CommandLine = FCommandLine::Get();
 	if (FParse::Param(CommandLine, TEXT("SyncOff")))
 		bEnabled = false;
+	if (FParse::Param(CommandLine, TEXT("SyncNoGhosts")))
+		bGhosts = false;
 	FParse::Value(CommandLine, TEXT("SyncId="), ParticipantId);
 	FParse::Value(CommandLine, TEXT("SyncGroup="), GroupText);
 	FParse::Value(CommandLine, TEXT("SyncPort="), Port);
@@ -190,8 +215,9 @@ void UScenarioSyncSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GroupAddr->SetPort(Port);
 	RateWindowStart = FPlatformTime::Seconds();
 
-	UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: %s (%s%s) on %s:%d"),
-		*ParticipantId, *Role, bClockMaster ? TEXT(", clock master") : TEXT(""), *GroupText, Port);
+	UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: %s (%s%s) on %s:%d, ghosts %s, %d ghost mesh rule(s)"),
+		*ParticipantId, *Role, bClockMaster ? TEXT(", clock master") : TEXT(""), *GroupText, Port,
+		bGhosts ? TEXT("on") : TEXT("off"), GhostMeshRules.Num());
 }
 
 void UScenarioSyncSubsystem::Deinitialize()
@@ -213,8 +239,11 @@ void UScenarioSyncSubsystem::Deinitialize()
 		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(Socket);
 		Socket = nullptr;
 	}
+	Ghosts.Empty(); // transient actors: they go with the world
 	Foreign.Empty();
+	Infos.Empty();
 	Participants.Empty();
+	MeshCache.Empty();
 	Super::Deinitialize();
 }
 
@@ -228,9 +257,11 @@ void UScenarioSyncSubsystem::Tick(float DeltaTime)
 	ReceiveAll();
 	PublishEntities(Now);
 	PublishHeartbeat(Now);
+	PublishInfo(Now);
 	if (bClockMaster)
 		PublishClock(Now, false);
 	Expire(Now);
+	UpdateGhosts(DeltaTime);
 
 	if (Now - RateWindowStart >= 1.0)
 	{
@@ -458,6 +489,17 @@ void UScenarioSyncSubsystem::HandleDatagram(const uint8* Data, int32 Size)
 		E.ReceivedAt = Now;
 
 		const FString Key = Source + TEXT("/") + E.EntityId;
+		if (const FForeignInfo* Info = Infos.Find(Key))
+		{
+			E.bHasBody = true;
+			E.BodyMinM = Info->MinM;
+			E.BodyMaxM = Info->MaxM;
+			E.Model = Info->Model;
+		}
+		else
+		{
+			DefaultBodyForType(E.EntityType, E.BodyMinM, E.BodyMaxM);
+		}
 		if (const FScenarioForeignEntity* Existing = Foreign.Find(Key))
 		{
 			// newer only (allow a restart of the sender: a big jump back resets)
@@ -477,7 +519,42 @@ void UScenarioSyncSubsystem::HandleDatagram(const uint8* Data, int32 Size)
 	{
 		const FString Id = R.Str8();
 		if (R.bOk)
+		{
 			Foreign.Remove(Source + TEXT("/") + Id);
+			Infos.Remove(Source + TEXT("/") + Id);
+		}
+		break;
+	}
+
+	case MsgEntityInfo:
+	{
+		const FString Id = R.Str8();
+		FForeignInfo Info;
+		Info.EntityType = R.Str8();
+		Info.Model = R.Str8();
+		const float MinX = R.Get<float>(), MinY = R.Get<float>(), MinZ = R.Get<float>();
+		const float MaxX = R.Get<float>(), MaxY = R.Get<float>(), MaxZ = R.Get<float>();
+		if (!R.bOk || Id.IsEmpty() || MaxX <= MinX || MaxY <= MinY || MaxZ <= MinZ)
+			return;
+		Info.MinM = FVector(MinX, MinY, MinZ);
+		Info.MaxM = FVector(MaxX, MaxY, MaxZ);
+
+		const FString Key = Source + TEXT("/") + Id;
+		FForeignInfo* Existing = Infos.Find(Key);
+		const bool bChanged = !Existing || !Existing->MinM.Equals(Info.MinM, 0.01) || !Existing->MaxM.Equals(Info.MaxM, 0.01) || Existing->Model != Info.Model;
+		if (!bChanged)
+			return;
+		Info.Version = Existing ? Existing->Version + 1 : 1;
+		Infos.Add(Key, Info);
+		if (FScenarioForeignEntity* Entity = Foreign.Find(Key))
+		{
+			Entity->bHasBody = true;
+			Entity->BodyMinM = Info.MinM;
+			Entity->BodyMaxM = Info.MaxM;
+			Entity->Model = Info.Model;
+		}
+		UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: %s body %.1f x %.1f x %.1f m%s%s"), *Key,
+			MaxX - MinX, MaxY - MinY, MaxZ - MinZ, Info.Model.IsEmpty() ? TEXT("") : TEXT(", model "), *Info.Model);
 		break;
 	}
 
@@ -494,6 +571,7 @@ void UScenarioSyncSubsystem::Expire(double Now)
 		if (Age > ScenarioSync_DropAfter)
 		{
 			UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: dropped %s (silent %.0f s)"), *It.Key(), Age);
+			Infos.Remove(It.Key());
 			It.RemoveCurrent();
 		}
 		else
@@ -567,6 +645,226 @@ FString UScenarioSyncSubsystem::GetStatusText() const
 {
 	if (!Socket)
 		return TEXT("Bus: off");
-	return FString::Printf(TEXT("Bus: %s   %d peer%s   %d foreign   out %.0f/s  in %.0f/s"),
-		*ParticipantId, GetParticipantCount(), GetParticipantCount() == 1 ? TEXT("") : TEXT("s"), Foreign.Num(), SentPerSecond, ReceivedPerSecond);
+	return FString::Printf(TEXT("Bus: %s   %d peer%s   %d foreign%s   out %.0f/s  in %.0f/s"),
+		*ParticipantId, GetParticipantCount(), GetParticipantCount() == 1 ? TEXT("") : TEXT("s"), Foreign.Num(),
+		bGhosts ? TEXT("") : TEXT(" (no ghosts)"), SentPerSecond, ReceivedPerSecond);
+}
+
+// ---------------------------------------------------------------------------
+// ghosts (step 4.2)
+
+void UScenarioSyncSubsystem::DefaultBodyForType(const FString& EntityType, FVector& OutMinM, FVector& OutMaxM)
+{
+	// box around the reported position (m, X forward, Y right, Z up from the pivot)
+	if (EntityType.Contains(TEXT("Person"), ESearchCase::IgnoreCase) || EntityType.Contains(TEXT("Human"), ESearchCase::IgnoreCase))
+	{
+		OutMinM = FVector(-0.3, -0.3, 0.0);
+		OutMaxM = FVector(0.3, 0.3, 1.8);
+	}
+	else if (EntityType.Contains(TEXT("Drone"), ESearchCase::IgnoreCase) || EntityType.Contains(TEXT("Air"), ESearchCase::IgnoreCase))
+	{
+		OutMinM = FVector(-0.5, -0.5, -0.2);
+		OutMaxM = FVector(0.5, 0.5, 0.2);
+	}
+	else // GroundVehicle and anything unknown: a car
+	{
+		OutMinM = FVector(-2.25, -0.95, -0.5);
+		OutMaxM = FVector(2.25, 0.95, 1.0);
+	}
+}
+
+void UScenarioSyncSubsystem::PublishInfo(double Now)
+{
+	if (Now - LastInfo < ScenarioSync_InfoInterval)
+		return;
+	LastInfo = Now;
+
+	const UScenarioClockSubsystem* Clock = GetWorld()->GetSubsystem<UScenarioClockSubsystem>();
+	if (!Clock)
+		return;
+
+	TArray<uint8> Msg;
+	for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
+	{
+		const AActor* Owner = Entity ? Entity->GetOwner() : nullptr;
+		if (!Owner)
+			continue;
+
+		// model hint: the first static mesh of the entity actor (another instance of this project can load it)
+		FString Model;
+		TInlineComponentArray<UStaticMeshComponent*> Meshes(Owner);
+		for (const UStaticMeshComponent* MeshComp : Meshes)
+		{
+			if (MeshComp && MeshComp->GetStaticMesh())
+			{
+				Model = MeshComp->GetStaticMesh()->GetPathName();
+				break;
+			}
+		}
+		if (Model.Len() > 255)
+			Model.Reset();
+
+		const FBox Box = Entity->GetBodyBoxTravel();
+		BeginMessage(Msg, MsgEntityInfo);
+		ScenarioSync_PutStr8(Msg, Entity->GetResolvedEntityId());
+		ScenarioSync_PutStr8(Msg, Entity->GetEntityState().EntityType);
+		ScenarioSync_PutStr8(Msg, Model);
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Min.X / 100.0));
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Min.Y / 100.0));
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Min.Z / 100.0));
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Max.X / 100.0));
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Max.Y / 100.0));
+		ScenarioSync_Put<float>(Msg, static_cast<float>(Box.Max.Z / 100.0));
+		Send(Msg);
+	}
+}
+
+UStaticMesh* UScenarioSyncSubsystem::ResolveGhostMesh(const FScenarioForeignEntity& Entity, float& OutYawDeg)
+{
+	OutYawDeg = 0.f;
+	FString Path;
+	for (const FGhostMeshRule& Rule : GhostMeshRules)
+	{
+		if (Rule.EntityType.Equals(Entity.EntityType, ESearchCase::IgnoreCase) || Rule.EntityType == TEXT("*"))
+		{
+			Path = Rule.MeshPath;
+			OutYawDeg = Rule.YawDeg;
+			break;
+		}
+	}
+	if (Path.IsEmpty() && bUseSenderModels && (Entity.Model.StartsWith(TEXT("/Game/")) || Entity.Model.StartsWith(TEXT("/Engine/"))))
+		Path = Entity.Model;
+	if (Path.IsEmpty())
+		return nullptr;
+
+	if (const TObjectPtr<UStaticMesh>* Cached = MeshCache.Find(Path))
+		return Cached->Get();
+
+	UStaticMesh* Mesh = Cast<UStaticMesh>(FSoftObjectPath(Path).TryLoad());
+	MeshCache.Add(Path, Mesh);
+	UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: ghost model %s %s"), *Path, Mesh ? TEXT("loaded") : TEXT("not found - using a box"));
+	return Mesh;
+}
+
+void UScenarioSyncSubsystem::UpdateGhosts(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+		return;
+	if (!bGhosts)
+	{
+		if (Ghosts.Num() > 0)
+			DestroyGhosts();
+		return;
+	}
+
+	for (const TPair<FString, FScenarioForeignEntity>& Pair : Foreign)
+	{
+		const FScenarioForeignEntity& F = Pair.Value;
+		FVector Location;
+		if (!GetForeignWorldLocation(F, Location))
+			continue;
+
+		FGhostSlot& Slot = Ghosts.FindOrAdd(Pair.Key);
+		AScenarioGhostActor* Ghost = Slot.Actor.Get();
+		if (!Ghost)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Params.ObjectFlags |= RF_Transient;
+			Ghost = World->SpawnActor<AScenarioGhostActor>(AScenarioGhostActor::StaticClass(), FTransform(Location), Params);
+			if (!Ghost)
+				continue;
+			Ghost->Init(F.EntityId, F.OwnerId, F.EntityType);
+#if WITH_EDITOR
+			Ghost->SetActorLabel(FString::Printf(TEXT("Ghost_%s"), *F.EntityId));
+#endif
+			Slot.Actor = Ghost;
+			Slot.BodyVersion = MAX_uint32;
+			Slot.LastEntitySeq = F.EntitySeq;
+			UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: ghost for %s"), *Pair.Key);
+		}
+
+		const FForeignInfo* Info = Infos.Find(Pair.Key);
+		const uint32 BodyVersion = Info ? Info->Version : 0;
+		if (BodyVersion != Slot.BodyVersion)
+		{
+			Slot.BodyVersion = BodyVersion;
+			float YawDeg = 0.f;
+			UStaticMesh* Mesh = ResolveGhostMesh(F, YawDeg);
+			Ghost->SetBody(FBox(F.BodyMinM * 100.0, F.BodyMaxM * 100.0), Mesh, YawDeg);
+		}
+
+		if (bSnapGhostsToGround && !F.EntityType.Contains(TEXT("Drone"), ESearchCase::IgnoreCase) && !F.EntityType.Contains(TEXT("Air"), ESearchCase::IgnoreCase))
+			SnapGhostToGround(Location, F.BodyMinM.Z * 100.0);
+
+		const bool bNewState = F.EntitySeq != Slot.LastEntitySeq;
+		Slot.LastEntitySeq = F.EntitySeq;
+		const FRotator Rotation(F.PitchDeg, F.HeadingDeg - 90.f, F.RollDeg); // compass -> UE yaw
+		Ghost->SetPose(Location, Rotation, DeltaTime, bNewState);
+		Ghost->SetStatus(F.bStale, F.bBlocked);
+	}
+
+	// entities gone from the bus
+	for (auto It = Ghosts.CreateIterator(); It; ++It)
+	{
+		if (!Foreign.Contains(It.Key()) || !It.Value().Actor.IsValid())
+		{
+			if (AScenarioGhostActor* Ghost = It.Value().Actor.Get())
+				Ghost->Destroy();
+			UE_LOG(LogScenarioSync, Log, TEXT("Sync bus: ghost removed %s"), *It.Key());
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UScenarioSyncSubsystem::SnapGhostToGround(FVector& Location, double BodyBottomCm) const
+{
+	// A ground entity whose reported altitude does not match this terrain (another terrain build,
+	// a simulator without terrain) would float or sink - and the obstacle sweep of the local
+	// entities would miss it. Put the bottom of its box on the local ground if it is off by > 1 m.
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScenarioGhostGround), /*bTraceComplex=*/false);
+	IgnoreGhosts(Params);
+	if (const UScenarioClockSubsystem* Clock = World->GetSubsystem<UScenarioClockSubsystem>())
+	{
+		for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
+		{
+			if (AActor* EntityOwner = Entity ? Entity->GetOwner() : nullptr)
+			{
+				Params.AddIgnoredActor(EntityOwner);
+				TArray<AActor*> Attached;
+				EntityOwner->GetAttachedActors(Attached, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/true);
+				Params.AddIgnoredActors(Attached);
+			}
+		}
+	}
+
+	FHitResult Hit;
+	const FVector Top(Location.X, Location.Y, Location.Z + 5000.0);
+	const FVector Bottom(Location.X, Location.Y, Location.Z - 20000.0);
+	if (!World->LineTraceSingleByChannel(Hit, Top, Bottom, ECC_Visibility, Params))
+		return;
+	const double WantedZ = Hit.ImpactPoint.Z - BodyBottomCm;
+	if (FMath::Abs(Location.Z - WantedZ) > 100.0)
+		Location.Z = WantedZ;
+}
+
+void UScenarioSyncSubsystem::DestroyGhosts()
+{
+	for (TPair<FString, FGhostSlot>& Pair : Ghosts)
+	{
+		if (AScenarioGhostActor* Ghost = Pair.Value.Actor.Get())
+			Ghost->Destroy();
+	}
+	Ghosts.Empty();
+}
+
+void UScenarioSyncSubsystem::IgnoreGhosts(FCollisionQueryParams& Params) const
+{
+	for (const TPair<FString, FGhostSlot>& Pair : Ghosts)
+	{
+		if (const AScenarioGhostActor* Ghost = Pair.Value.Actor.Get())
+			Params.AddIgnoredActor(Ghost);
+	}
 }

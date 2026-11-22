@@ -3,7 +3,7 @@
 
 const MAGIC = 0x31425353;
 const VERSION = 1;
-const TYPES = { Heartbeat: 1, EntityState: 2, EntityRemove: 3, ClockSync: 4, Event: 5, Command: 6 };
+const TYPES = { Heartbeat: 1, EntityState: 2, EntityRemove: 3, ClockSync: 4, Event: 5, Command: 6, EntityInfo: 7 };
 const TYPE_NAMES = Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [v, k]));
 const CLOCK_STATES = ['Stopped', 'Running', 'Paused'];
 
@@ -63,6 +63,11 @@ function encode(msg) {
     case 'Command':
       w.str8(msg.target); w.str16(JSON.stringify(msg.command || {}));
       break;
+    case 'EntityInfo':
+      w.str8(msg.entityId); w.str8(msg.entityType || ''); w.str8(msg.model || '');
+      for (const v of msg.bodyMin || [-2.25, -0.95, -0.5]) w.f32(v);
+      for (const v of msg.bodyMax || [2.25, 0.95, 1.0]) w.f32(v);
+      break;
   }
   return w.done();
 }
@@ -93,6 +98,10 @@ function decode(buf) {
     case 'ClockSync': msg.state = CLOCK_STATES[r.u8()] || 'Stopped'; msg.timeScale = r.f32(); msg.fixedStepHz = r.f32(); msg.epochWallMs = r.f64(); break;
     case 'Event': msg.event = JSON.parse(r.str16()); break;
     case 'Command': msg.target = r.str8(); msg.command = JSON.parse(r.str16()); break;
+    case 'EntityInfo':
+      msg.entityId = r.str8(); msg.entityType = r.str8(); msg.model = r.str8();
+      msg.bodyMin = [r.f32(), r.f32(), r.f32()]; msg.bodyMax = [r.f32(), r.f32(), r.f32()];
+      break;
   }
   return msg;
 }

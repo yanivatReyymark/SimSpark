@@ -8,6 +8,7 @@ const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return
 const raw = process.argv.includes('--raw');
 const participants = new Map(); // id -> { role, last, msgs, bytes }
 const entities = new Map(); // owner/id -> state
+const bodies = new Map(); // owner/id -> EntityInfo
 
 joinBus({
   group: arg('group'), port: arg('port') ? +arg('port') : undefined, iface: arg('iface'),
@@ -24,9 +25,12 @@ joinBus({
       const prev = entities.get(key);
       entities.set(key, Object.assign(msg, { at: Date.now(), rate: (prev ? prev.rate : 0) + 1 }));
     }
+    if (msg.type === 'EntityInfo') bodies.set(`${msg.source}/${msg.entityId}`, msg);
     if (msg.type === 'EntityRemove') entities.delete(`${msg.source}/${msg.entityId}`);
   },
 }).then(() => console.log('listening on the sync bus...'));
+
+const bodyText = (b) => (b ? b.bodyMax.map((v, i) => (v - b.bodyMin[i]).toFixed(1)).join(' x ') + (b.model ? '  ' + b.model.split('/').pop() : '') : '-');
 
 setInterval(() => {
   if (raw) return;
@@ -37,11 +41,11 @@ setInterval(() => {
     lines.push(`${id.padEnd(22)} ${p.role.padEnd(13)} ${p.from.padEnd(16)} ${String(p.msgs).padStart(5)} ${(p.bytes / 1024).toFixed(1).padStart(6)}   ${p.clock || ''}${age > 5 ? '   STALE' : ''}`);
     p.msgs = 0; p.bytes = 0;
   }
-  lines.push('', 'entity                        lat          lon          hdg   speed  upd/s  age');
+  lines.push('', 'entity                        lat          lon          hdg   speed  upd/s  age    body (L x W x H m)');
   for (const [key, e] of entities) {
     const age = (now - e.at) / 1000;
     if (age > 10) { entities.delete(key); continue; }
-    lines.push(`${key.padEnd(28)} ${e.lat.toFixed(7)}  ${e.lon.toFixed(7)}  ${e.headingDeg.toFixed(0).padStart(4)}  ${e.speedMps.toFixed(1).padStart(5)}  ${String(e.rate).padStart(5)}  ${age.toFixed(1)}s${age > 5 ? ' STALE' : ''}`);
+    lines.push(`${key.padEnd(28)} ${e.lat.toFixed(7)}  ${e.lon.toFixed(7)}  ${e.headingDeg.toFixed(0).padStart(4)}  ${e.speedMps.toFixed(1).padStart(5)}  ${String(e.rate).padStart(5)}  ${age.toFixed(1).padStart(4)}s${age > 5 ? ' STALE' : '      '} ${bodyText(bodies.get(key))}`);
     e.rate = 0;
   }
   console.clear();

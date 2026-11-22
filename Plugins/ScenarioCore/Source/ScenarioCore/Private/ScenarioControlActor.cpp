@@ -196,6 +196,9 @@ bool AScenarioControlActor::TraceTerrainUnderCursor(APlayerController* PC, FVect
 		}
 	}
 
+	if (const UScenarioSyncSubsystem* Sync = GetWorld()->GetSubsystem<UScenarioSyncSubsystem>())
+		Sync->IgnoreGhosts(Params);
+
 	FHitResult Hit;
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Direction * 10000000.0, ECC_Visibility, Params))
 		return false;
@@ -451,18 +454,7 @@ void AScenarioControlActor::DrawRoutes()
 		}
 	}
 
-	// entities of other simulators (sync bus): a box the size of a car, at the dead-reckoned position
-	if (const UScenarioSyncSubsystem* Sync = GetWorld()->GetSubsystem<UScenarioSyncSubsystem>())
-	{
-		for (const FScenarioForeignEntity& F : Sync->GetForeignEntities())
-		{
-			FVector World;
-			if (!Sync->GetForeignWorldLocation(F, World))
-				continue;
-			const FRotator Rotation(0.f, F.HeadingDeg - 90.f, 0.f); // compass -> UE yaw
-			PlaceMarker(CubeMesh, F.bStale ? OtherRouteMaterial.Get() : ForeignMaterial.Get(), World + FVector(0.0, 0.0, 80.0), Rotation, FVector(4.5, 1.9, 1.5));
-		}
-	}
+	// entities of other simulators (sync bus) draw themselves: AScenarioGhostActor (step 4.2)
 
 	// hide markers not used this frame
 	for (int32 Index = MarkersUsed; Index < MarkerPool.Num(); ++Index)

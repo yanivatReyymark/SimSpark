@@ -1,12 +1,24 @@
 #!/usr/bin/env node
 'use strict';
-// A fake UUT simulator on the sync bus, for testing the generator without a real UUT:
-// one vehicle driving a circle, published with the Dead Reckoning rules of Docs/SyncBus.md.
-// It follows the master clock (moves only while ClockSync says Running); --free ignores it.
-//   node Tools/syncbus/sim-participant.js [--id uut-test] [--entity UUT_01]
-//        [--center-e -20 --center-n -80] [--radius 30] [--speed 8] [--free]
+// A fake UUT simulator on the sync bus, for testing the generator without a real UUT.
+// One vehicle, published with the Dead Reckoning rules of Docs/SyncBus.md, plus its body box
+// (EntityInfo, every 2 s). It follows the master clock (moves only while ClockSync says
+// Running); --free ignores the clock.
+//
+// Modes:
+//   circle (default)       drives a circle:            [--center-e -20 --center-n -80] [--radius 30] [--speed 8]
+//   --at E,N               parks at a point (metres from the scenario origin) [--heading 0]
+//   --block Car_01         parks across the path of a generator entity, --ahead metres in front
+//                          of where it is when first heard (default 20): Car_01 should stop
+//                          about 1 m before the ghost (Blocked event "UUT_01 @ uut-test")
+//
+// "Sensor" check: once a second it prints the gap between its body and the nearest foreign
+// entity (body boxes from their EntityInfo) and CONTACT if the boxes overlap.
+//
+//   node Tools/syncbus/sim-participant.js [--id uut-test] [--entity UUT_01] [--free] [mode]
 const { joinBus } = require('./bus');
 const { frame } = require('./geo');
+const { corners, gap } = require('./body');
 
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : def; };
 const id = arg('id', 'uut-test');
@@ -15,13 +27,32 @@ const center = { e: +arg('center-e', -20), n: +arg('center-n', -80) };
 const radius = +arg('radius', 30);
 const speed = +arg('speed', 8);
 const free = process.argv.includes('--free');
+const atArg = arg('at');
+const blockTarget = arg('block');
+const ahead = +arg('ahead', 20);
 const geo = frame();
+
+const BODY = { min: [-2.3, -1.0, -0.4], max: [2.3, 1.0, 1.2] }; // L 4.6 x W 2.0 x H 1.6 m
+const DEFAULT_BODY = { min: [-2.25, -0.95, -0.5], max: [2.25, 0.95, 1.0] };
+
+let mode = 'circle';
+let parked = null; // { e, n, heading }
+if (atArg) {
+  const [e, n] = atArg.split(',').map(Number);
+  parked = { e, n, heading: +arg('heading', 0) };
+  mode = 'at';
+} else if (blockTarget) {
+  mode = 'block';
+}
 
 let seq = 0, entitySeq = 0, simTime = 0, angle = 0, running = free, lastClock = 0;
 let sent = null; // last sent state, for dead reckoning
-const foreign = new Map();
+const foreign = new Map(); // owner/id -> { at, e, n, heading, entityId }
+const bodies = new Map(); // owner/id -> { min, max }
 
 function state() {
+  if (parked) return { e: parked.e, n: parked.n, ve: 0, vn: 0, heading: parked.heading, speed: 0 };
+  if (mode === 'block') return null; // waiting for the target
   const e = center.e + radius * Math.cos(angle), n = center.n + radius * Math.sin(angle);
   const moving = running && speed > 0;
   const dir = angle + Math.PI / 2; // counter-clockwise tangent
@@ -34,44 +65,77 @@ joinBus({
   onMessage: (msg) => {
     if (msg.source === id) return;
     if (msg.type === 'ClockSync' && !free) { running = msg.state === 'Running'; lastClock = Date.now(); simTime = msg.simTime; }
-    if (msg.type === 'EntityState') foreign.set(`${msg.source}/${msg.entityId}`, { at: Date.now(), ...geo.toEN(msg.lat, msg.lon) });
+    const key = `${msg.source}/${msg.entityId}`;
+    if (msg.type === 'EntityState') {
+      const f = { at: Date.now(), heading: msg.headingDeg, entityId: msg.entityId, ...geo.toEN(msg.lat, msg.lon) };
+      foreign.set(key, f);
+      if (mode === 'block' && !parked && msg.entityId === blockTarget) {
+        const h = (msg.headingDeg * Math.PI) / 180;
+        parked = { e: f.e + Math.sin(h) * ahead, n: f.n + Math.cos(h) * ahead, heading: (msg.headingDeg + 90) % 360 };
+        console.log(`${id}: ${blockTarget} heard at E${f.e.toFixed(1)} N${f.n.toFixed(1)} heading ${msg.headingDeg.toFixed(0)} - parking ${entityId} across its path ${ahead} m ahead (E${parked.e.toFixed(1)} N${parked.n.toFixed(1)})`);
+      }
+    }
+    if (msg.type === 'EntityInfo') bodies.set(key, { min: msg.bodyMin, max: msg.bodyMax });
+    if (msg.type === 'EntityRemove') { foreign.delete(key); bodies.delete(key); }
   },
 }).then((bus) => {
-  console.log(`${id}: publishing ${entityId} (circle r=${radius} m around E${center.e} N${center.n}, ${speed} m/s)${free ? ' free-running' : ', follows the master clock'}`);
+  const what = mode === 'circle' ? `circle r=${radius} m around E${center.e} N${center.n}, ${speed} m/s`
+    : mode === 'at' ? `parked at E${parked.e} N${parked.n}, heading ${parked.heading}`
+    : `waiting for ${blockTarget} to park ${ahead} m in front of it`;
+  console.log(`${id}: publishing ${entityId} (${what})${free ? ' free-running' : ', follows the master clock'}`);
   const dt = 1 / 60;
-  let lastBeat = 0, sentCount = 0, lastReport = Date.now();
+  let lastBeat = 0, lastInfo = 0, sentCount = 0, lastReport = Date.now(), lastSensor = 0;
   setInterval(() => {
     if (!free && Date.now() - lastClock > 3000) running = false; // no master: hold still
-    if (running) { angle += (speed / radius) * dt; simTime += dt; }
+    if (running && mode === 'circle') { angle += (speed / radius) * dt; simTime += dt; }
     const s = state();
     const now = Date.now();
 
-    // dead reckoning check against what we last sent
-    let send = !sent || now - sent.at >= 1000 || (sent.speed > 0) !== (s.speed > 0);
-    if (!send) {
-      const t = (now - sent.at) / 1000;
-      const pe = sent.e + sent.ve * t, pn = sent.n + sent.vn * t;
-      const dh = Math.abs(((s.heading - sent.heading + 540) % 360) - 180);
-      send = Math.hypot(s.e - pe, s.n - pn) > 0.3 || dh > 2;
-    }
-    // proximity mode: anything foreign within 25 m -> every step
-    if (!send) for (const f of foreign.values()) if (now - f.at < 5000 && Math.hypot(f.e - s.e, f.n - s.n) < 25) { send = true; break; }
+    if (s) {
+      // dead reckoning check against what we last sent
+      let send = !sent || now - sent.at >= 1000 || (sent.speed > 0) !== (s.speed > 0);
+      if (!send) {
+        const t = (now - sent.at) / 1000;
+        const pe = sent.e + sent.ve * t, pn = sent.n + sent.vn * t;
+        const dh = Math.abs(((s.heading - sent.heading + 540) % 360) - 180);
+        send = Math.hypot(s.e - pe, s.n - pn) > 0.3 || dh > 2;
+      }
+      // proximity mode: anything foreign within 25 m -> every step
+      if (!send) for (const f of foreign.values()) if (now - f.at < 5000 && Math.hypot(f.e - s.e, f.n - s.n) < 25) { send = true; break; }
 
-    if (send) {
-      const ll = geo.toLatLon(s.e, s.n);
-      bus.send({ type: 'EntityState', seq: seq++, simTime, source: id, entityId, entityType: 'GroundVehicle', entitySeq: entitySeq++,
-        lat: ll.lat, lon: ll.lon, alt: 120, headingDeg: s.heading, speedMps: s.speed, velEnu: [s.ve, s.vn, 0], dr: 1 });
-      sent = { ...s, at: now };
-      sentCount++;
+      if (send) {
+        const ll = geo.toLatLon(s.e, s.n);
+        bus.send({ type: 'EntityState', seq: seq++, simTime, source: id, entityId, entityType: 'GroundVehicle', entitySeq: entitySeq++,
+          lat: ll.lat, lon: ll.lon, alt: 120, headingDeg: s.heading, speedMps: s.speed, velEnu: [s.ve, s.vn, 0], dr: s.speed > 0 ? 1 : 0 });
+        sent = { ...s, at: now };
+        sentCount++;
+      }
+      if (now - lastInfo >= 2000) {
+        lastInfo = now;
+        bus.send({ type: 'EntityInfo', seq: seq++, simTime, source: id, entityId, entityType: 'GroundVehicle', model: '', bodyMin: BODY.min, bodyMax: BODY.max });
+      }
+      // "sensor": nearest foreign body
+      if (now - lastSensor >= 1000) {
+        lastSensor = now;
+        const mine = corners(s, BODY);
+        let nearest = null;
+        for (const [key, f] of foreign) {
+          if (now - f.at > 5000) continue;
+          const g = gap(mine, corners(f, bodies.get(key) || DEFAULT_BODY));
+          if (!nearest || g < nearest.gap) nearest = { key, gap: g };
+        }
+        if (nearest && nearest.gap < 15) console.log(nearest.gap <= 0 ? `CONTACT with ${nearest.key}` : `nearest ${nearest.key}: ${nearest.gap.toFixed(2)} m`);
+      }
     }
     if (now - lastBeat >= 1000) {
       lastBeat = now;
-      bus.send({ type: 'Heartbeat', seq: seq++, simTime, source: id, role: 'uut', wallMs: now, entities: [entityId] });
+      bus.send({ type: 'Heartbeat', seq: seq++, simTime, source: id, role: 'uut', wallMs: now, entities: s ? [entityId] : [] });
     }
     if (now - lastReport >= 5000) {
-      console.log(`${running ? 'running' : 'holding'}  ${sentCount / 5} states/s`);
+      console.log(`${s ? (running || mode !== 'circle' ? 'running' : 'holding') : 'waiting'}  ${sentCount / 5} states/s`);
       sentCount = 0; lastReport = now;
     }
   }, 1000 / 60);
   process.on('SIGINT', async () => { await bus.send({ type: 'EntityRemove', seq: seq++, simTime, source: id, entityId }); process.exit(0); });
 });
+

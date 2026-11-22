@@ -12,6 +12,8 @@
 #include "GeoreferenceActor.h"
 #include "RealscapeGeoLibrary.h"
 #include "ScenarioClockSubsystem.h"
+#include "ScenarioGhostActor.h"
+#include "ScenarioSyncSubsystem.h"
 
 namespace
 {
@@ -112,6 +114,9 @@ bool UScenarioEntityComponent::TraceGround(const FVector& Above, FVector& OutPoi
 		if (const AActor* Part = Weak.Get())
 			Params.AddIgnoredActor(Part);
 	}
+	// ghosts of other simulators' entities are obstacles, never ground to stand on
+	if (const UScenarioSyncSubsystem* Sync = World->GetSubsystem<UScenarioSyncSubsystem>())
+		Sync->IgnoreGhosts(Params);
 
 	FHitResult Hit;
 	const FVector End = Above - FVector(0, 0, ScenarioGroundProbeDownCm);
@@ -600,6 +605,11 @@ double UScenarioEntityComponent::SweepAhead(const FVector& Pivot, double BodyYaw
 		}
 
 		const AActor* HitActor = Hit.GetActor();
+		if (const AScenarioGhostActor* Ghost = Cast<AScenarioGhostActor>(HitActor))
+		{
+			OutHitName = Ghost->GetDisplayName(); // "UUT_01 @ uut-test"
+			return Hit.Distance;
+		}
 		OutHitName = HitActor ? HitActor->GetActorNameOrLabel() : (Hit.GetComponent() ? Hit.GetComponent()->GetName() : FString(TEXT("obstacle")));
 		return Hit.Distance;
 	}
