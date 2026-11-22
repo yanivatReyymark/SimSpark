@@ -25,6 +25,7 @@
       <button id="fit" title="Whole map">Fit</button>
       <label class="chk"><input type="checkbox" id="follow"> Follow</label>
     </div>
+    <div id="calibHint" class="map-hint" hidden></div>
     <div class="map-status"><span id="cursor" class="dim">-</span></div>
   </div>
 
@@ -70,7 +71,7 @@
 
     <section id="calibBox" hidden>
       <h2>Map calibration (admin)</h2>
-      <p class="dim small">Put an entity on a spot you can recognise in the photo (in Unreal), select it, press <b>Pick</b> and click that spot on the map. Two points or more; spread them out.</p>
+      <p class="dim small">1. In Unreal, put an entity on a spot you can recognise in the photo and stop the clock. 2. Select it here, press <b>Pick</b>, and click where it <b>really</b> stands in the photo (not on its icon). 3. Repeat with other spots far apart - at least 3 points. A point with a large error is shown in red; remove it with x.</p>
       <div class="row"><button id="calibPick">Pick</button><button id="calibUndo">Undo</button><button id="calibClear">Clear</button></div>
       <div id="calibInfo" class="small dim">no points</div>
       <div class="row"><button id="calibSave" disabled>Save calibration</button><button id="calibReset">Back to default</button></div>

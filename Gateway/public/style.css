@@ -46,3 +46,4 @@ aside section { margin:0 0 10px 10px; }
 .menu button:hover { background:#22303d; }
 .menu .title { padding:4px 10px; color:var(--dim); font-size:12px; }
 button.on { background:#b36b00; }
+.map-hint { position:absolute; top:56px; left:10px; right:10px; max-width:640px; background:rgba(255,61,242,.92); color:#fff; padding:8px 12px; border-radius:6px; font-weight:600; z-index:6; }

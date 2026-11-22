@@ -173,9 +173,15 @@
 
     // ---- calibration (similarity fit: image pixels -> E/N)
 
-    addCalibrationPoint(pixel, lat, lon) {
+    addCalibrationPoint(pixel, lat, lon, label) {
       const en = this.frame.toEN(lat, lon);
-      this.calibration.push({ x: pixel.x, y: pixel.y, e: en.e, n: en.n, lat, lon });
+      this.calibration.push({ x: pixel.x, y: pixel.y, e: en.e, n: en.n, lat, lon, label: label || "" });
+      this.dirty = true;
+      if (this.opt.onCalibrationChange) this.opt.onCalibrationChange(this.calibration, this.fitCalibration());
+    }
+
+    removeCalibrationPoint(index) {
+      this.calibration.splice(index, 1);
       this.dirty = true;
       if (this.opt.onCalibrationChange) this.opt.onCalibrationChange(this.calibration, this.fitCalibration());
     }
@@ -210,12 +216,15 @@
       const tn = mn - (q * mx + p * my);
       const affine = [p, q, te, q, -p, tn];
       let sum = 0;
+      const residuals = [];
       for (const pt of pts) {
         const e = affine[0] * pt.x + affine[1] * pt.y + affine[2];
         const n = affine[3] * pt.x + affine[4] * pt.y + affine[5];
-        sum += (e - pt.e) ** 2 + (n - pt.n) ** 2;
+        const r2 = (e - pt.e) ** 2 + (n - pt.n) ** 2;
+        residuals.push(Math.sqrt(r2));
+        sum += r2;
       }
-      return { affine, rmsM: Math.sqrt(sum / pts.length), metresPerPixel: Math.hypot(p, q), rotationDeg: Math.atan2(q, p) / DEG };
+      return { affine, residuals, rmsM: Math.sqrt(sum / pts.length), metresPerPixel: Math.hypot(p, q), rotationDeg: Math.atan2(q, p) / DEG };
     }
 
     applyAffine(affine) {
@@ -413,7 +422,7 @@
         ctx.stroke();
         ctx.fillStyle = "#ff3df2";
         ctx.font = "bold 12px system-ui, sans-serif";
-        ctx.fillText(`C${i + 1}`, p.x + 8, p.y - 8);
+        ctx.fillText(`C${i + 1} ${c.label}`, p.x + 8, p.y - 8);
       });
     }
 

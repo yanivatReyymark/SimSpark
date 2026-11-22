@@ -59,10 +59,10 @@ function setMode(mode) {
   $("modeAdd").classList.toggle("on", mode === "add");
   $("calibPick").classList.toggle("on", mode === "calibrate");
 }
-$("modePan").onclick = () => setMode("pan");
+$("modePan").onclick = () => { setMode("pan"); pickSnapshot = null; calibHint(null); };
 $("modeAdd").onclick = () => setMode(mapView.mode === "add" ? "pan" : "add");
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { setMode("pan"); hideMenu(); }
+  if (e.key === "Escape") { setMode("pan"); hideMenu(); pickSnapshot = null; calibHint(null); }
 });
 
 // ---- waypoint context menu
@@ -104,45 +104,105 @@ document.addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.targ
 function hideMenu() { $("menu").hidden = true; }
 
 // ---- calibration (admin)
+//
+// Each point pairs where an entity REALLY is (its lat/lon from the generator, taken when Pick is
+// pressed) with the spot clicked on the photo. 3+ points are required to save, so a bad click
+// shows up as a large residual instead of silently bending the map.
 
-function calibrateClick(pixel) {
+let pickSnapshot = null;
+
+function calibHint(text) {
+  $("calibHint").textContent = text || "";
+  $("calibHint").hidden = !text;
+}
+
+$("calibPick").onclick = () => {
+  if (mapView.mode === "calibrate") {
+    pickSnapshot = null;
+    calibHint(null);
+    return setMode("pan");
+  }
   const e = entities[selected];
   if (!e) return log("err", "select an entity first");
   const here = mapView.frame.toEN(e.lat, e.lon);
-  const close = mapView.calibration.find((c) => Math.hypot(c.e - here.e, c.n - here.n) < 10);
-  if (close) {
-    setMode("pan");
-    return log("err", "the entity is where an earlier point was - move it at least 10 m (better: far across the map) first");
-  }
-  mapView.addCalibrationPoint(pixel, e.lat, e.lon);
-  log("in", `calibration point ${mapView.calibration.length}: ${e.entityId} at ${e.lat.toFixed(7)}, ${e.lon.toFixed(7)}`);
+  if (mapView.calibration.some((c) => Math.hypot(c.e - here.e, c.n - here.n) < 10))
+    return log("err", `${e.entityId} is within 10 m of an earlier point - move it (or pick another entity) first`);
+  pickSnapshot = { id: e.entityId, lat: e.lat, lon: e.lon };
+  const running = /Running/.test($("clock").textContent);
+  calibHint(`Click the REAL position of ${e.entityId} on the photo (where it stands in Unreal)${running ? " - pause the clock first, it is moving" : ""}. Esc cancels.`);
+  setMode("calibrate");
+};
+
+function calibrateClick(pixel) {
+  if (!pickSnapshot) return;
+  mapView.addCalibrationPoint(pixel, pickSnapshot.lat, pickSnapshot.lon, pickSnapshot.id);
+  log("in", `calibration point C${mapView.calibration.length}: ${pickSnapshot.id}`);
+  pickSnapshot = null;
+  calibHint(null);
   setMode("pan");
 }
 
 function calibrationInfo(points, fit) {
-  if (!points.length) $("calibInfo").textContent = "no points";
-  else if (!fit) $("calibInfo").textContent = `${points.length} point - one more needed`;
-  else $("calibInfo").textContent = `${points.length} points · residual ${fit.rmsM.toFixed(2)} m · ${(fit.metresPerPixel * 100).toFixed(2)} cm/px · rotation ${fit.rotationDeg.toFixed(2)}°`;
-  $("calibSave").disabled = !fit;
+  const box = $("calibInfo");
+  box.innerHTML = "";
+  const warnings = [];
+  if (!points.length) box.textContent = "no points";
+  points.forEach((p, i) => {
+    const row = document.createElement("div");
+    const r = fit ? fit.residuals[i] : null;
+    row.textContent = `C${i + 1}  ${p.label}  ${r === null ? "" : "error " + r.toFixed(1) + " m"}`;
+    if (r !== null && r > 3) row.className = "bad";
+    const del = Object.assign(document.createElement("button"), { textContent: "x", title: "remove this point" });
+    del.style.marginLeft = "6px";
+    del.onclick = () => mapView.removeCalibrationPoint(i);
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+  if (fit) {
+    const cur = currentMap.affine;
+    const curScale = Math.hypot(cur[0], cur[3]);
+    const curRot = (Math.atan2(cur[3], cur[0]) * 180) / Math.PI;
+    const scaleChange = (fit.metresPerPixel / curScale - 1) * 100;
+    const rotChange = fit.rotationDeg - curRot;
+    const summary = document.createElement("div");
+    summary.textContent = `fit: ${(fit.metresPerPixel * 100).toFixed(2)} cm/px (${scaleChange >= 0 ? "+" : ""}${scaleChange.toFixed(1)}%), rotation ${fit.rotationDeg.toFixed(2)}°, rms ${fit.rmsM.toFixed(2)} m`;
+    box.appendChild(summary);
+    if (Math.abs(scaleChange) > 10) warnings.push(`scale changes by ${scaleChange.toFixed(0)}%`);
+    if (Math.abs(rotChange) > 5) warnings.push(`rotation changes by ${rotChange.toFixed(1)}°`);
+    if (points.length >= 3 && fit.rmsM > 3) warnings.push("large errors - check the red points");
+  }
+  if (points.length && points.length < 3) {
+    const need = document.createElement("div");
+    need.textContent = `${3 - points.length} more point(s) needed (3 or more, far apart)`;
+    box.appendChild(need);
+  }
+  if (warnings.length) {
+    const w = document.createElement("div");
+    w.className = "bad";
+    w.textContent = "Check: " + warnings.join("; ");
+    box.appendChild(w);
+  }
+  $("calibSave").disabled = !(fit && points.length >= 3);
+  $("calibSave").dataset.warn = warnings.join("; ");
   mapView.applyAffine(fit ? fit.affine : currentMap.affine); // preview
 }
 
-$("calibPick").onclick = () => setMode(mapView.mode === "calibrate" ? "pan" : "calibrate");
 $("calibUndo").onclick = () => {
-  mapView.calibration.pop();
-  calibrationInfo(mapView.calibration, mapView.fitCalibration());
+  if (mapView.calibration.length) mapView.removeCalibrationPoint(mapView.calibration.length - 1);
 };
 $("calibClear").onclick = () => mapView.clearCalibration();
 $("calibSave").onclick = async () => {
   const fit = mapView.fitCalibration();
-  if (!fit) return;
-  const points = mapView.calibration.map((p) => ({ x: p.x, y: p.y, lat: p.lat, lon: p.lon }));
+  if (!fit || mapView.calibration.length < 3) return;
+  const warn = $("calibSave").dataset.warn;
+  if (warn && !confirm(`This calibration looks suspicious (${warn}). Save anyway?`)) return;
+  const points = mapView.calibration.map((p) => ({ x: p.x, y: p.y, lat: p.lat, lon: p.lon, entity: p.label }));
   const res = await fetch(`/api/maps/${currentMap.id}/georef`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ affine: fit.affine, points, rmsM: fit.rmsM }),
   });
   if (!res.ok) return log("err", "save failed: " + ((await res.json()).error || res.status));
-  log("in", "calibration saved");
+  log("in", `calibration saved (${points.length} points, rms ${fit.rmsM.toFixed(2)} m)`);
   mapView.clearCalibration();
   await loadMaps();
 };
