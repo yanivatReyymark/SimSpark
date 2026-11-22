@@ -667,3 +667,26 @@ void UScenarioEntityComponent::PlanPathTo(const FVector& From, const FVector& To
 	PathStatus = FString::Printf(TEXT("NavMesh %s: %d pts, %.0f m"),
 		Path->IsPartial() ? TEXT("partial") : TEXT("path"), PathPoints.Num(), LengthCm / 100.0);
 }
+
+void UScenarioEntityComponent::GetPathAhead(TArray<FVector>& OutPoints) const
+{
+	OutPoints.Reset();
+	const AActor* EntityOwner = GetOwner();
+	if (!EntityOwner)
+		return;
+	OutPoints.Add(EntityOwner->GetActorLocation());
+	if (bRouteComplete || !Route.IsValidIndex(TargetIndex))
+		return;
+
+	if (bPathValid && PlannedForWaypoint == TargetIndex)
+	{
+		for (int32 Index = FMath::Max(PathIndex, 0); Index < PathPoints.Num(); ++Index)
+			OutPoints.Add(PathPoints[Index]);
+	}
+	for (int32 Index = TargetIndex; Index < Route.Num(); ++Index)
+	{
+		FVector Point;
+		if (GetWaypointWorld(Index, Point))
+			OutPoints.Add(Point);
+	}
+}

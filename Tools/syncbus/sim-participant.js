@@ -8,6 +8,7 @@
 // Modes:
 //   circle (default)       drives a circle:            [--center-e -20 --center-n -80] [--radius 30] [--speed 8]
 //   --at E,N               parks at a point (metres from the scenario origin) [--heading 0]
+//   --at-geo LAT,LON       the same with a geographic point (the Unreal panel's "Block selected")
 //   --block Car_01         parks across the path of a generator entity, --ahead metres in front
 //                          of where it is when first heard (default 20): Car_01 should stop
 //                          about 1 m before the ghost (Blocked event "UUT_01 @ uut-test")
@@ -28,6 +29,7 @@ const radius = +arg('radius', 30);
 const speed = +arg('speed', 8);
 const free = process.argv.includes('--free');
 const atArg = arg('at');
+const atGeoArg = arg('at-geo');
 const blockTarget = arg('block');
 const ahead = +arg('ahead', 20);
 const geo = frame();
@@ -37,7 +39,11 @@ const DEFAULT_BODY = { min: [-2.25, -0.95, -0.5], max: [2.25, 0.95, 1.0] };
 
 let mode = 'circle';
 let parked = null; // { e, n, heading }
-if (atArg) {
+if (atGeoArg) {
+  const [lat, lon] = atGeoArg.split(',').map(Number);
+  parked = { ...geo.toEN(lat, lon), heading: +arg('heading', 0) };
+  mode = 'at';
+} else if (atArg) {
   const [e, n] = atArg.split(',').map(Number);
   parked = { e, n, heading: +arg('heading', 0) };
   mode = 'at';
@@ -47,6 +53,8 @@ if (atArg) {
 
 let seq = 0, entitySeq = 0, simTime = 0, angle = 0, running = free, lastClock = 0;
 let sent = null; // last sent state, for dead reckoning
+const mySeqs = new Set(); // recent entitySeq values we sent
+let warnedDuplicate = false;
 const foreign = new Map(); // owner/id -> { at, e, n, heading, entityId }
 const bodies = new Map(); // owner/id -> { min, max }
 
@@ -63,7 +71,14 @@ function state() {
 
 joinBus({
   onMessage: (msg) => {
-    if (msg.source === id) return;
+    if (msg.source === id) {
+      // our own messages come back (multicast loopback); one we did not send = a second copy with this id
+      if (msg.type === 'EntityState' && !mySeqs.has(msg.entitySeq) && !warnedDuplicate) {
+        warnedDuplicate = true;
+        console.log(`WARNING: another process publishes as ${id} - stop it or use --id`);
+      }
+      return;
+    }
     if (msg.type === 'ClockSync' && !free) { running = msg.state === 'Running'; lastClock = Date.now(); simTime = msg.simTime; }
     const key = `${msg.source}/${msg.entityId}`;
     if (msg.type === 'EntityState') {
@@ -80,7 +95,7 @@ joinBus({
   },
 }).then((bus) => {
   const what = mode === 'circle' ? `circle r=${radius} m around E${center.e} N${center.n}, ${speed} m/s`
-    : mode === 'at' ? `parked at E${parked.e} N${parked.n}, heading ${parked.heading}`
+    : mode === 'at' ? `parked at E${parked.e.toFixed(1)} N${parked.n.toFixed(1)}, heading ${parked.heading}`
     : `waiting for ${blockTarget} to park ${ahead} m in front of it`;
   console.log(`${id}: publishing ${entityId} (${what})${free ? ' free-running' : ', follows the master clock'}`);
   const dt = 1 / 60;
@@ -105,6 +120,8 @@ joinBus({
 
       if (send) {
         const ll = geo.toLatLon(s.e, s.n);
+        mySeqs.add(entitySeq);
+        if (mySeqs.size > 2000) mySeqs.delete(mySeqs.values().next().value);
         bus.send({ type: 'EntityState', seq: seq++, simTime, source: id, entityId, entityType: 'GroundVehicle', entitySeq: entitySeq++,
           lat: ll.lat, lon: ll.lon, alt: 120, headingDeg: s.heading, speedMps: s.speed, velEnu: [s.ve, s.vn, 0], dr: s.speed > 0 ? 1 : 0 });
         sent = { ...s, at: now };

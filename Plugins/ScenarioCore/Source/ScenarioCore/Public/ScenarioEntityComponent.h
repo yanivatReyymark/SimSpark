@@ -144,6 +144,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Scenario|Route")
 	bool GetWaypointWorld(int32 Index, FVector& OutWorldLocation) const;
 
+	/** The way the entity will drive from here: its location, the planned path to the current
+	 *  waypoint (if planned), then the remaining waypoints. World positions. */
+	void GetPathAhead(TArray<FVector>& OutPoints) const;
+
 	/** Back to the initial pose and the first waypoint. */
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Entity")
 	void ResetEntity();

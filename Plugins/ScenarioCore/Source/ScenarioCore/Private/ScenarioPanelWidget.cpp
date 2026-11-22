@@ -1266,7 +1266,8 @@ void UScenarioPanelWidget::StartTestParticipant(const FString& ModeArgs, const F
 	FPlatformProcess::CreatePipe(GScenarioTestOutRead, GScenarioTestOutWrite);
 	FPlatformProcess::CreatePipe(GScenarioTestInRead, GScenarioTestInWrite, /*bWritePipeLocal=*/true);
 
-	const FString Args = FString::Printf(TEXT("\"%s\" %s"), *Script, *ModeArgs);
+	// own participant id, so a copy started from a console (uut-test) does not fight with it
+	const FString Args = FString::Printf(TEXT("\"%s\" --id uut-panel %s"), *Script, *ModeArgs);
 	uint32 ProcessId = 0;
 	GScenarioTestProc = FPlatformProcess::CreateProc(TEXT("node.exe"), *Args,
 		/*bLaunchDetached=*/false, /*bLaunchHidden=*/true, /*bLaunchReallyHidden=*/true, &ProcessId, 0,
@@ -1298,9 +1299,46 @@ void UScenarioPanelWidget::OnTestBlock()
 		GScenarioTestLine = TEXT("select an entity first");
 		return;
 	}
+
+	// park 20 m along the route the entity will drive (not along its body heading)
+	TArray<FVector> Path;
+	Entity->GetPathAhead(Path);
+	if (Path.Num() < 2)
+	{
+		GScenarioTestLine = TEXT("the selected entity has no route ahead");
+		return;
+	}
+	double Left = 2000.0; // cm
+	FVector Point = Path.Last();
+	FVector Dir = (Path.Last() - Path[Path.Num() - 2]).GetSafeNormal2D();
+	for (int32 Index = 1; Index < Path.Num(); ++Index)
+	{
+		const FVector Segment = Path[Index] - Path[Index - 1];
+		const double Length = Segment.Size2D();
+		if (Length < 1.0)
+			continue;
+		Dir = Segment.GetSafeNormal2D();
+		if (Length >= Left)
+		{
+			Point = Path[Index - 1] + Dir * Left;
+			break;
+		}
+		Left -= Length;
+	}
+
+	double Lat = 0.0, Lon = 0.0, Alt = 0.0;
+	if (!URealscapeGeoLibrary::WorldToGeo(this, Point, Lat, Lon, Alt))
+	{
+		GScenarioTestLine = TEXT("no georeference");
+		return;
+	}
+	// world: X east, Y south -> compass heading of the travel direction; the UUT stands across it
+	const double TravelHeading = FMath::RadiansToDegrees(FMath::Atan2(Dir.X, -Dir.Y));
+	const double UutHeading = FMath::Fmod(TravelHeading + 90.0 + 360.0, 360.0);
+
 	const FString Target = Entity->GetResolvedEntityId();
-	StartTestParticipant(FString::Printf(TEXT("--block \"%s\" --ahead 20"), *Target),
-		FString::Printf(TEXT("UUT_01 blocking %s"), *Target));
+	StartTestParticipant(FString::Printf(TEXT("--at-geo %.9f,%.9f --heading %.1f"), Lat, Lon, UutHeading),
+		FString::Printf(TEXT("UUT_01 blocking %s, 20 m along its route"), *Target));
 }
 
 void UScenarioPanelWidget::OnTestStop()
