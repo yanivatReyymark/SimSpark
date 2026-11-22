@@ -1,6 +1,7 @@
 #include "ScenarioPanelWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -112,6 +113,24 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		UHorizontalBox* EntityRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		UTextBlock* EntityLabel = ScenarioUI_Text(Tree, TEXT("Entity"), 15, FLinearColor::White);
 		EntityCombo = Tree->ConstructWidget<UComboBoxString>(UComboBoxString::StaticClass(), TEXT("EntityCombo"));
+		{
+			// dropdown rows: light text on the dark list, dark text on the orange highlight
+			FTableRowStyle RowStyle = EntityCombo->GetItemStyle();
+			const FSlateColorBrush RowBrush(FLinearColor(0.06f, 0.08f, 0.11f, 1.f));
+			const FSlateColorBrush HoverBrush(FLinearColor(0.16f, 0.24f, 0.34f, 1.f));
+			const FSlateColorBrush SelectedBrush(ScenarioUI_Accent);
+			RowStyle.SetEvenRowBackgroundBrush(RowBrush);
+			RowStyle.SetOddRowBackgroundBrush(RowBrush);
+			RowStyle.SetEvenRowBackgroundHoveredBrush(HoverBrush);
+			RowStyle.SetOddRowBackgroundHoveredBrush(HoverBrush);
+			RowStyle.SetActiveBrush(SelectedBrush);
+			RowStyle.SetActiveHoveredBrush(SelectedBrush);
+			RowStyle.SetInactiveBrush(SelectedBrush);
+			RowStyle.SetInactiveHoveredBrush(SelectedBrush);
+			RowStyle.SetTextColor(FSlateColor(FLinearColor::White));
+			RowStyle.SetSelectedTextColor(FSlateColor(FLinearColor::Black));
+			EntityCombo->SetItemStyle(RowStyle);
+		}
 		USizeBox* ComboSizer = Tree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 		ComboSizer->SetWidthOverride(220.f);
 		ComboSizer->AddChild(EntityCombo);
