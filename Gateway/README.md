@@ -27,6 +27,14 @@ closed network.
 Allow TCP 8443 in Windows Firewall on the server. Allow TCP 7780 on the generator PC only from
 the server.
 
+**Run in the background** (starts at boot, restarts if it stops, opens the firewall port):
+`powershell -ExecutionPolicy Bypass -File install-service.ps1` as Administrator
+(`uninstall-service.ps1` removes it). Output goes to `data\gateway.log`;
+`/api/health` answers without login for monitoring.
+
+**Closed network:** `make-offline-package.ps1 -NodeInstaller <node-v22-x64.msi>` builds a folder to
+carry over; the full procedure is in `Docs/ClosedNetwork.md` (Hebrew).
+
 ## Roles
 
 | role | may |

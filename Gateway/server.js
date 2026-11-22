@@ -194,6 +194,11 @@ class Gateway {
       return this._json(res, 200, {});
     }
 
+    // for monitoring (no session needed, no details)
+    if (url.pathname === '/api/health') {
+      return this._json(res, 200, { ok: true, generator: this.upstreamReady, browsers: this.clients.size, uptimeS: Math.round(process.uptime()) });
+    }
+
     if (url.pathname === '/api/me') {
       if (!user) return this._json(res, 401, { error: 'not logged in' });
       return this._json(res, 200, { user: user.name, role: user.role, generator: this.upstreamReady });
@@ -600,9 +605,36 @@ if (require.main === module) {
       process.exitCode = 1;
     });
   } else {
+    startLogFile(config);
     const gateway = new Gateway(config);
     gateway.start();
-    process.on('SIGINT', () => (gateway.stop(), process.exit(0)));
+    const shutdown = () => (gateway.stop(), process.exit(0));
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    // an unexpected error ends the process with a failure code, so the Windows task restarts it
+    process.on('uncaughtException', (err) => {
+      console.log(`[gateway] FATAL ${err.stack || err}`);
+      process.exit(1);
+    });
+  }
+}
+
+/** Copies console output, time-stamped, to config.logFile (default data/gateway.log), rotating at 5 MB. */
+function startLogFile(config) {
+  const file = path.resolve(config.dataDir, config.logFile || 'gateway.log');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = (line) => {
+    try {
+      if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024) fs.renameSync(file, file + '.1');
+      fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+    } catch (_) {}
+  };
+  for (const name of ['log', 'error']) {
+    const original = console[name].bind(console);
+    console[name] = (...args) => {
+      original(...args);
+      write(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    };
   }
 }
 

@@ -80,6 +80,11 @@ async function run(tls) {
       assert.equal(plain.headers.get('location'), `https://127.0.0.1:${GW_PORT}/x`);
     }
 
+    // -- health
+    const health = await (await fetch(base + '/api/health')).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.generator, true);
+
     // -- login
     assert.equal((await login(base, 'alice', 'wrong-pass')).status, 401, 'wrong password rejected');
     const alice = await login(base, 'alice', 'operator-pass');
