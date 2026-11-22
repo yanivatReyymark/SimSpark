@@ -52,6 +52,19 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           entity.route.push({ lat: b.lat, lon: b.lon });
           ack();
           return broadcast(envelope('scenario', scenarioDoc()));
+        case 'route.move':
+          if (!entity.route[b.index]) return ws.send(envelope('error', { code: 'bad_request', message: `no waypoint ${b.index}` }, msg.id));
+          entity.route[b.index] = { lat: b.lat, lon: b.lon };
+          ack();
+          return broadcast(envelope('scenario', scenarioDoc()));
+        case 'route.remove':
+          entity.route.splice(b.index, 1);
+          ack();
+          return broadcast(envelope('scenario', scenarioDoc()));
+        case 'route.clear':
+          entity.route = [];
+          ack();
+          return broadcast(envelope('scenario', scenarioDoc()));
         case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
         case 'scenario.save': return ack({ message: `Saved ${b.name}` });
         default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));

@@ -1,0 +1,15 @@
+{
+  "origin": {
+    "lat": 32.5545453895682,
+    "lon": 35.032441315466
+  },
+  "affine": [
+    0.06560767855867757,
+    -0.0038634685154213823,
+    -160.05239030311682,
+    -0.0038634685154213823,
+    -0.06560767855867757,
+    259.6444428576529
+  ],
+  "note": "initial fit from Unreal geometry (container compound, tunnel portals); refine with Calibrate in the map"
+}

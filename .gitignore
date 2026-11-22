@@ -35,3 +35,6 @@ _Backup/
 Gateway/config.json
 Gateway/certs/
 Gateway/data/
+
+# source orthophotos (the gateway uses tiles cut from them, Gateway/public/maps)
+Ortho/

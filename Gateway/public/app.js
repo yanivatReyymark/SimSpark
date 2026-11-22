@@ -1,23 +1,176 @@
 "use strict";
-// Scenario control page served by the gateway. Talks to wss://<host>/api (session cookie).
+// Scenario control page served by the gateway: map + panels. Talks to wss://<host>/api.
 
 const $ = (id) => document.getElementById(id);
 const ROLES = ["viewer", "uut-operator", "operator", "admin"];
-let ws = null, nextId = 1, selected = null, scenario = null, entities = {}, me = { user: "", role: "viewer" }, retryMs = 1000;
+let ws = null, nextId = 1, selected = null, scenario = null, entities = {}, retryMs = 1000;
+let me = { user: "", role: "viewer" };
+let maps = [], currentMap = null;
+const pending = new Map(); // command id -> type
+
+const canOperate = () => ROLES.indexOf(me.role) >= ROLES.indexOf("operator");
+
+// ---------------------------------------------------------------------------
+// map
+
+const mapView = new SimSparkMap.MapView($("map"), {
+  canEdit: canOperate,
+  onSelect: (id) => select(id),
+  onAddPoint: (lat, lon) => {
+    if (!selected) return log("err", "select an entity first");
+    send("route.add", { entityId: selected, lat, lon });
+  },
+  onMovePoint: (id, index, lat, lon) => send("route.move", { entityId: id, index, lat, lon }),
+  onWaypointMenu: (id, index, point) => waypointMenu(id, index, point),
+  onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
+  onFollowChange: (on) => ($("follow").checked = on),
+  onCalibrateClick: (pixel) => calibrateClick(pixel),
+  onCalibrationChange: (points, fit) => calibrationInfo(points, fit),
+});
+
+async function loadMaps() {
+  const res = await fetch("/api/maps");
+  if (!res.ok) return;
+  maps = (await res.json()).maps || [];
+  const sel = $("mapSel");
+  sel.innerHTML = "";
+  for (const m of maps) sel.add(new Option(m.name + (m.calibrated ? "" : " (uncalibrated)"), m.id));
+  if (!maps.length) return log("err", "no maps installed (Gateway/public/maps)");
+  const keep = currentMap && maps.find((m) => m.id === currentMap.id);
+  useMap(keep || maps[0]);
+}
+
+function useMap(m) {
+  currentMap = m;
+  $("mapSel").value = m.id;
+  mapView.setMap(m);
+  mapView.setScenario(scenario);
+  mapView.setState(Object.values(entities));
+  mapView.setSelected(selected);
+}
+
+$("mapSel").onchange = (e) => useMap(maps.find((m) => m.id === e.target.value));
+$("fit").onclick = () => mapView.fit();
+$("follow").onchange = (e) => mapView.setFollow(e.target.checked);
+
+function setMode(mode) {
+  mapView.setMode(mode);
+  $("modePan").classList.toggle("on", mode === "pan");
+  $("modeAdd").classList.toggle("on", mode === "add");
+  $("calibPick").classList.toggle("on", mode === "calibrate");
+}
+$("modePan").onclick = () => setMode("pan");
+$("modeAdd").onclick = () => setMode(mapView.mode === "add" ? "pan" : "add");
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { setMode("pan"); hideMenu(); }
+});
+
+// ---- waypoint context menu
+
+function waypointMenu(id, index, point) {
+  const menu = $("menu");
+  menu.innerHTML = "";
+  const title = document.createElement("div");
+  title.className = "title";
+  title.textContent = `${id} - waypoint ${index + 1}`;
+  menu.appendChild(title);
+  const item = (text, fn) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.onclick = () => { hideMenu(); fn(); };
+    menu.appendChild(b);
+  };
+  item("Edit coordinates...", () => {
+    const text = prompt(`Waypoint ${index + 1} of ${id}: "lat, lon"`, `${point.lat.toFixed(7)}, ${point.lon.toFixed(7)}`);
+    if (!text) return;
+    const [lat, lon] = text.split(",").map((v) => parseFloat(v));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return log("err", "expected: lat, lon");
+    send("route.move", { entityId: id, index, lat, lon });
+  });
+  item("Insert point before", () => {
+    const route = (scenario.entities.find((x) => x.id === id) || {}).route || [];
+    const prev = route[index - 1] || point;
+    send("route.add", { entityId: id, index, lat: (prev.lat + point.lat) / 2, lon: (prev.lon + point.lon) / 2 });
+  });
+  item("Delete point", () => send("route.remove", { entityId: id, index }));
+  const r = $("map").getBoundingClientRect();
+  menu.hidden = false;
+  menu.style.left = Math.min(lastMouse.x, r.right - 180) + "px";
+  menu.style.top = lastMouse.y + "px";
+}
+const lastMouse = { x: 0, y: 0 };
+document.addEventListener("pointermove", (e) => { lastMouse.x = e.clientX; lastMouse.y = e.clientY; });
+document.addEventListener("pointerdown", (e) => { if (!$("menu").contains(e.target)) hideMenu(); });
+function hideMenu() { $("menu").hidden = true; }
+
+// ---- calibration (admin)
+
+function calibrateClick(pixel) {
+  const e = entities[selected];
+  if (!e) return log("err", "select an entity first");
+  const here = mapView.frame.toEN(e.lat, e.lon);
+  const close = mapView.calibration.find((c) => Math.hypot(c.e - here.e, c.n - here.n) < 10);
+  if (close) {
+    setMode("pan");
+    return log("err", "the entity is where an earlier point was - move it at least 10 m (better: far across the map) first");
+  }
+  mapView.addCalibrationPoint(pixel, e.lat, e.lon);
+  log("in", `calibration point ${mapView.calibration.length}: ${e.entityId} at ${e.lat.toFixed(7)}, ${e.lon.toFixed(7)}`);
+  setMode("pan");
+}
+
+function calibrationInfo(points, fit) {
+  if (!points.length) $("calibInfo").textContent = "no points";
+  else if (!fit) $("calibInfo").textContent = `${points.length} point - one more needed`;
+  else $("calibInfo").textContent = `${points.length} points · residual ${fit.rmsM.toFixed(2)} m · ${(fit.metresPerPixel * 100).toFixed(2)} cm/px · rotation ${fit.rotationDeg.toFixed(2)}°`;
+  $("calibSave").disabled = !fit;
+  mapView.applyAffine(fit ? fit.affine : currentMap.affine); // preview
+}
+
+$("calibPick").onclick = () => setMode(mapView.mode === "calibrate" ? "pan" : "calibrate");
+$("calibUndo").onclick = () => {
+  mapView.calibration.pop();
+  calibrationInfo(mapView.calibration, mapView.fitCalibration());
+};
+$("calibClear").onclick = () => mapView.clearCalibration();
+$("calibSave").onclick = async () => {
+  const fit = mapView.fitCalibration();
+  if (!fit) return;
+  const points = mapView.calibration.map((p) => ({ x: p.x, y: p.y, lat: p.lat, lon: p.lon }));
+  const res = await fetch(`/api/maps/${currentMap.id}/georef`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ affine: fit.affine, points, rmsM: fit.rmsM }),
+  });
+  if (!res.ok) return log("err", "save failed: " + ((await res.json()).error || res.status));
+  log("in", "calibration saved");
+  mapView.clearCalibration();
+  await loadMaps();
+};
+$("calibReset").onclick = async () => {
+  if (!confirm("Discard the saved calibration and go back to the default fit?")) return;
+  await fetch(`/api/maps/${currentMap.id}/georef`, { method: "DELETE" });
+  mapView.clearCalibration();
+  await loadMaps();
+};
+
+// ---------------------------------------------------------------------------
+// connection
 
 function log(cls, text) {
   const line = document.createElement("div");
   line.className = cls;
-  line.textContent = new Date().toISOString().substr(11, 12) + "  " + text;
+  line.textContent = new Date().toISOString().substr(11, 8) + "  " + text;
   const box = $("log");
   box.appendChild(line);
-  while (box.childNodes.length > 400) box.removeChild(box.firstChild);
+  while (box.childNodes.length > 300) box.removeChild(box.firstChild);
   box.scrollTop = box.scrollHeight;
 }
 
 function send(type, body = {}) {
   if (!ws || ws.readyState !== WebSocket.OPEN) return log("err", "not connected");
-  ws.send(JSON.stringify({ v: 1, type, id: "c-" + nextId++, ts: Date.now(), body }));
+  const id = "c-" + nextId++;
+  pending.set(id, type);
+  ws.send(JSON.stringify({ v: 1, type, id, ts: Date.now(), body }));
   log("out", "→ " + type + " " + JSON.stringify(body));
 }
 
@@ -27,7 +180,6 @@ function connect() {
   ws.onmessage = (e) => handle(JSON.parse(e.data));
   ws.onclose = async () => {
     setGenerator(null);
-    // session expired -> back to login
     const res = await fetch("/api/me").catch(() => null);
     if (res && res.status === 401) return (location.href = "/login.html");
     setTimeout(connect, retryMs);
@@ -43,14 +195,18 @@ function setGenerator(state) {
 function applyRole(role) {
   me.role = role;
   $("who").textContent = `${me.user} · ${role}`;
-  const canOperate = ROLES.indexOf(role) >= ROLES.indexOf("operator");
-  document.querySelectorAll(".op").forEach((el) => (el.disabled = !canOperate));
+  document.querySelectorAll(".op").forEach((el) => (el.disabled = !canOperate()));
   $("usersBox").hidden = role !== "admin";
+  $("calibBox").hidden = role !== "admin";
   if (role === "admin") loadUsers();
+  if (!canOperate() && mapView.mode === "add") setMode("pan");
+  renderRoute();
 }
 
 function handle(msg) {
   const b = msg.body || {};
+  const sentType = msg.id ? pending.get(msg.id) : undefined;
+  if (msg.id) pending.delete(msg.id);
   switch (msg.type) {
     case "gateway":
       me.user = b.user;
@@ -60,6 +216,7 @@ function handle(msg) {
     case "welcome":
       log("in", `← welcome: ${b.entities.length} entities`);
       scenario = b.scenario;
+      mapView.setScenario(scenario);
       fillFiles(b.scenarios || []);
       applyState(b);
       if (!selected && b.entities.length) select(b.entities[0].entityId);
@@ -70,29 +227,30 @@ function handle(msg) {
       applyState(b);
       break;
     case "scenario":
-      log("in", "← scenario (structure changed)");
       scenario = b;
+      mapView.setScenario(scenario);
       renderRoute();
       break;
     case "event":
-      log("ev", `← event ${b.type} ${b.entityId || ""} ${JSON.stringify(b.data)}`);
+      log("ev", `← ${b.type} ${b.entityId || ""} ${b.data && Object.keys(b.data).length ? JSON.stringify(b.data) : ""}`);
       break;
     case "ack":
-      log("in", `← ack ${b.command}${b.message ? ": " + b.message : ""}`);
+      log("in", `← ok ${b.command}${b.message ? ": " + b.message : ""}`);
       if (b.scenarios) fillFiles(b.scenarios);
       break;
     case "error":
-      log("err", `← error ${b.code}: ${b.message}`);
+      log("err", `← ${b.code}: ${b.message}`);
+      if (sentType === "route.move") mapView.setScenario(scenario); // undo the optimistic drag
       break;
-    default:
-      log("in", "← " + msg.type);
   }
 }
 
 function applyState(b) {
   const c = b.clock || {};
-  $("clock").textContent = c.state ? `${c.state}   T = ${(+c.simTime).toFixed(1)} s   x${c.timeScale}   (${c.fixedStepHz} Hz)` : "-";
+  const text = c.state ? `${c.state}   T = ${(+c.simTime).toFixed(1)} s   x${c.timeScale}` : "-";
+  $("clock").textContent = text;
   $("clock").className = c.state === "Running" ? "ok" : "dim";
+  $("clockTop").textContent = text;
   entities = {};
   const tbody = $("entities").tBodies[0];
   tbody.innerHTML = "";
@@ -102,16 +260,16 @@ function applyState(b) {
     const tr = document.createElement("tr");
     tr.dataset.id = e.entityId;
     if (e.entityId === selected) tr.className = "sel";
-    const cells = [e.entityId, e.lat.toFixed(7), e.lon.toFixed(7), e.alt.toFixed(1), e.headingDeg.toFixed(0), e.speedMps.toFixed(1),
-      r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
-    cells.forEach((text, i) => {
+    const cells = [e.entityId, e.speedMps.toFixed(1), r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
+    cells.forEach((t, i) => {
       const td = document.createElement("td");
-      td.textContent = text;
-      if (i === 7 && m.blocked) td.className = "bad";
+      td.textContent = t;
+      if (i === 3 && m.blocked) td.className = "bad";
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
   }
+  mapView.setState(b.entities || []);
   fillEntitySelect(Object.keys(entities));
   syncControls();
 }
@@ -136,6 +294,7 @@ function select(id) {
   selected = id;
   $("entitySel").value = id;
   document.querySelectorAll("#entities tbody tr").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id));
+  mapView.setSelected(id);
   syncControls(true);
   renderRoute();
 }
@@ -155,23 +314,28 @@ function renderRoute() {
   tbody.innerHTML = "";
   const ent = scenario && (scenario.entities || []).find((x) => x.id === selected);
   if (!ent) return;
-  const canOperate = ROLES.indexOf(me.role) >= ROLES.indexOf("operator");
+  const op = canOperate();
   ent.route.forEach((p, i) => {
     const tr = document.createElement("tr");
     const num = document.createElement("td");
     num.textContent = i + 1;
-    const lat = Object.assign(document.createElement("input"), { className: "num op", value: p.lat.toFixed(7), disabled: !canOperate });
-    const lon = Object.assign(document.createElement("input"), { className: "num op", value: p.lon.toFixed(7), disabled: !canOperate });
-    const mv = Object.assign(document.createElement("button"), { className: "op", textContent: "Move", disabled: !canOperate });
-    const rm = Object.assign(document.createElement("button"), { className: "op", textContent: "Remove", disabled: !canOperate });
-    const fc = Object.assign(document.createElement("button"), { textContent: "Focus" });
-    mv.onclick = () => send("route.move", { entityId: selected, index: i, lat: +lat.value, lon: +lon.value });
+    const lat = Object.assign(document.createElement("input"), { className: "num op", value: p.lat.toFixed(7), disabled: !op });
+    const lon = Object.assign(document.createElement("input"), { className: "num op", value: p.lon.toFixed(7), disabled: !op });
+    const commit = () => {
+      const la = parseFloat(lat.value), lo = parseFloat(lon.value);
+      if (Math.abs(la - p.lat) < 1e-9 && Math.abs(lo - p.lon) < 1e-9) return;
+      send("route.move", { entityId: selected, index: i, lat: la, lon: lo });
+    };
+    lat.onchange = commit;
+    lon.onchange = commit;
+    const show = Object.assign(document.createElement("button"), { textContent: "Show" });
+    show.onclick = () => mapView.centerOn(p.lat, p.lon, 60);
+    const rm = Object.assign(document.createElement("button"), { className: "op", textContent: "Del", disabled: !op });
     rm.onclick = () => send("route.remove", { entityId: selected, index: i });
-    fc.onclick = () => send("view.focus", { lat: +lat.value, lon: +lon.value });
     const tdLat = document.createElement("td"), tdLon = document.createElement("td"), tdBtn = document.createElement("td");
     tdLat.appendChild(lat);
     tdLon.appendChild(lon);
-    tdBtn.append(mv, " ", rm, " ", fc);
+    tdBtn.append(show, " ", rm);
     tr.append(num, tdLat, tdLon, tdBtn);
     tbody.appendChild(tr);
   });
@@ -179,8 +343,10 @@ function renderRoute() {
 
 function fillFiles(names) {
   const sel = $("files");
+  const keep = sel.value;
   sel.innerHTML = "";
   for (const n of names) sel.add(new Option(n, n));
+  if (names.includes(keep)) sel.value = keep;
 }
 
 // ---- admin: users
@@ -195,9 +361,9 @@ async function loadUsers(res) {
   tbody.innerHTML = "";
   for (const u of data.users) {
     const tr = document.createElement("tr");
-    for (const text of [u.name, u.role, (u.created || "").substr(0, 10)]) {
+    for (const t of [u.name, u.role]) {
       const td = document.createElement("td");
-      td.textContent = text;
+      td.textContent = t;
       tr.appendChild(td);
     }
     const del = Object.assign(document.createElement("button"), { textContent: "Delete", disabled: u.name === me.user });
@@ -228,12 +394,8 @@ $("pathPlanning").onchange = (e) => send("entity.setMotion", { entityId: selecte
 $("avoidObstacles").onchange = (e) => send("entity.setMotion", { entityId: selected, avoidObstacles: e.target.checked });
 $("loopRoute").onchange = (e) => send("entity.setMotion", { entityId: selected, loopRoute: e.target.checked });
 $("focus").onclick = () => send("view.focus", { entityId: selected });
-$("addPoint").onclick = () => {
-  const body = { entityId: selected, lat: +$("addLat").value, lon: +$("addLon").value };
-  if ($("addIndex").value !== "") body.index = +$("addIndex").value - 1;
-  send("route.add", body);
-};
-$("clearRoute").onclick = () => send("route.clear", { entityId: selected });
+$("focusMap").onclick = () => { const e = entities[selected]; if (e) mapView.centerOn(e.lat, e.lon, 80); };
+$("clearRoute").onclick = () => { if (confirm(`Clear the route of ${selected}?`)) send("route.clear", { entityId: selected }); };
 $("refresh").onclick = () => send("scenario.list");
 $("save").onclick = () => send("scenario.save", { name: $("saveName").value });
 $("load").onclick = () => send("scenario.load", { name: $("files").value });
@@ -242,4 +404,5 @@ $("logout").onclick = async () => {
   location.href = "/login.html";
 };
 
+loadMaps();
 connect();

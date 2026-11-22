@@ -73,6 +73,13 @@ async function run(tls) {
   try {
     await waitFor(() => gw.upstreamReady, 'generator connection');
 
+    // -- with TLS, plain http on the same port redirects
+    if (tls) {
+      const plain = await fetch(`http://127.0.0.1:${GW_PORT}/x`, { redirect: 'manual' });
+      assert.equal(plain.status, 301, 'http -> https redirect');
+      assert.equal(plain.headers.get('location'), `https://127.0.0.1:${GW_PORT}/x`);
+    }
+
     // -- login
     assert.equal((await login(base, 'alice', 'wrong-pass')).status, 401, 'wrong password rejected');
     const alice = await login(base, 'alice', 'operator-pass');
@@ -135,6 +142,19 @@ async function run(tls) {
     const root = await login(base, 'root', 'admin-pass1');
     const users = await (await fetch(base + '/api/users', { headers: { Cookie: root.cookie } })).json();
     assert.deepEqual(users.users.map((u) => u.name), ['alice', 'root', 'victor']);
+
+    // -- maps: listed for users, imagery needs a session, calibration admin-only
+    const mapsRes = await (await fetch(base + '/api/maps', { headers: { Cookie: victor.cookie } })).json();
+    assert.ok(mapsRes.maps.length >= 1 && mapsRes.maps[0].affine.length === 6, 'map listed');
+    const mapId = mapsRes.maps[0].id;
+    assert.equal((await fetch(`${base}/maps/${mapId}/0/0_0.jpg`)).status, 401, 'tiles need a session');
+    assert.equal((await fetch(`${base}/maps/${mapId}/0/0_0.jpg`, { headers: { Cookie: victor.cookie } })).status, 200, 'tile served');
+    const affine = [0.07, 0, -100, 0, -0.07, 200];
+    const post = (cookie) => fetch(`${base}/api/maps/${mapId}/georef`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ affine, rmsM: 0.5 }) });
+    assert.equal((await post(alice.cookie)).status, 403, 'operator cannot calibrate');
+    const saved = await (await post(root.cookie)).json();
+    const calibrated = saved.maps.find((m) => m.id === mapId);
+    assert.ok(calibrated.calibrated && calibrated.affine[0] === 0.07, 'calibration applied');
 
     // -- demoted user loses the right at once
     gw.auth.setUser('alice', 'operator-pass', 'viewer');

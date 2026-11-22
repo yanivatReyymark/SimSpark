@@ -57,6 +57,26 @@ To stop anything except the gateway from controlling the generator, set the same
   ```
 * gateway `config.json`: `"generator": { "token": "<secret>" }`
 
+## Maps
+
+The page shows a 2D map built from an orthophoto, cut into tiles under `public/maps/<id>/`
+(`map.json` + `<z>/<x>_<y>.jpg`). To add or replace a map (Python 3 + Pillow, once, on any PC):
+
+```
+python tools/make-tiles.py <ortho.png> <id> "<name>" <georef.json>
+```
+
+`georef.json` maps full-resolution image pixels to metres east / north of the scenario's
+georeference origin (`tools/givatnili.georef.json` is the Givat Nili one). Its first version
+was fitted to the Unreal geometry (highway, tunnel portals, container compound); an admin can
+refine it in the page (**Map calibration**): park an entity on a recognisable spot, press
+**Pick**, click that spot on the photo; two or more spread-out points give a scale, rotation and
+shift fit, saved to `data/maps/<id>.json`.
+
+In the map: wheel = zoom, drag = pan, **Add points** = click to append waypoints to the
+selected entity, drag a waypoint = move it, right-click a waypoint = edit / insert / delete,
+hover = coordinates. Map imagery is only served to logged-in users.
+
 ## Files
 
 | path | what |
@@ -66,6 +86,8 @@ To stop anything except the gateway from controlling the generator, set the same
 | `data/users.json` | users with scrypt password hashes (not in git) |
 | `data/secret.key` | session signing key, created on first run (not in git) |
 | `data/audit.log` | one JSON line per login and command, with user and address |
+| `data/maps/<id>.json` | saved map calibration (not in git) |
+| `public/maps/<id>/` | map tiles and `map.json` (in git) |
 
 ## Testing without Unreal
 

@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const https = require('https');
+const net = require('net');
 const readline = require('readline');
 const { acceptUpgrade, rejectUpgrade } = require('./lib/ws');
 const { Auth } = require('./lib/auth');
@@ -100,7 +101,16 @@ class Gateway {
     const tls = this.config.tls || {};
     const resolve = (p) => p && path.resolve(path.dirname(this.config.file), p);
     const pfx = resolve(tls.pfx);
-    if (pfx && fs.existsSync(pfx)) return { pfx: fs.readFileSync(pfx), passphrase: tls.passphrase || '' };
+    if (pfx && fs.existsSync(pfx)) {
+      const options = { pfx: fs.readFileSync(pfx), passphrase: tls.passphrase || '' };
+      try {
+        require('tls').createSecureContext(options);
+      } catch (err) {
+        console.log(`[gateway] cannot use ${tls.pfx}: ${err.message} (wrong tls.passphrase?) - falling back to HTTP`);
+        return null;
+      }
+      return options;
+    }
     const cert = resolve(tls.cert);
     const key = resolve(tls.key);
     if (cert && key && fs.existsSync(cert) && fs.existsSync(key)) return { cert: fs.readFileSync(cert), key: fs.readFileSync(key) };
@@ -111,9 +121,36 @@ class Gateway {
     const handler = (req, res) => this._http(req, res).catch((err) => this._json(res, 500, { error: String(err.message || err) }));
     this.server = this.tls ? https.createServer(this.tls, handler) : http.createServer(handler);
     this.server.on('upgrade', (req, socket) => this._upgrade(req, socket));
-    this.server.listen(this.config.listen.port, this.config.listen.host, () => {
+    this.server.on('tlsClientError', (err) => console.log(`[gateway] TLS handshake failed: ${err.code || err.message}`));
+
+    // With TLS, the same port also answers plain http:// with a redirect to https://
+    // (a browser opened on http://host:8443 would otherwise get an empty reply).
+    let listener = this.server;
+    if (this.tls) {
+      const redirect = http.createServer((req, res) => {
+        res.writeHead(301, { Location: `https://${req.headers.host || 'localhost'}${req.url}` });
+        res.end();
+      });
+      listener = net.createServer((socket) => {
+        socket.once('readable', () => {
+          const first = socket.read(1);
+          if (!first) return socket.destroy();
+          socket.unshift(first);
+          (first[0] === 0x16 ? this.server : redirect).emit('connection', socket);
+        });
+      });
+      this.listener = listener;
+    }
+
+    listener.on('error', (err) => {
+      console.log(`[gateway] cannot listen on port ${this.config.listen.port}: ${err.code === 'EADDRINUSE' ? 'already in use (another gateway running?)' : err.message}`);
+      process.exitCode = 1;
+    });
+    listener.listen(this.config.listen.port, this.config.listen.host, () => {
       const scheme = this.tls ? 'https' : 'http';
-      console.log(`[gateway] ${scheme}://${this.config.listen.host}:${this.config.listen.port}  (config ${path.basename(this.config.file)})`);
+      console.log(`[gateway] listening on ${scheme}://${this.config.listen.host}:${this.config.listen.port}  (config ${path.basename(this.config.file)})`);
+      console.log(`[gateway] open ${scheme}://localhost:${this.config.listen.port} on this PC`);
+      if (this.tls) console.log('[gateway] HTTPS with a self-signed certificate: the browser warns once - choose Advanced > Continue');
       if (!this.tls) console.log('[gateway] WARNING: no TLS certificate configured - serving plain HTTP (see README)');
       if (!this.auth.listUsers().length) console.log('[gateway] no users yet: node server.js adduser <name> admin');
     });
@@ -128,6 +165,7 @@ class Gateway {
     if (this.upstream) this.upstream.close();
     for (const c of this.clients) c.ws.close(1001);
     this.server.close();
+    if (this.listener) this.listener.close();
   }
 
   // ---- HTTP
@@ -183,7 +221,40 @@ class Gateway {
       }
     }
 
+    if (url.pathname === '/api/maps') {
+      if (!user) return this._json(res, 401, { error: 'not logged in' });
+      return this._json(res, 200, { maps: this._listMaps() });
+    }
+
+    const georefMatch = url.pathname.match(/^\/api\/maps\/([A-Za-z0-9_-]+)\/georef$/);
+    if (georefMatch && req.method === 'POST') {
+      if (!user || user.role !== 'admin') return this._json(res, 403, { error: 'admin only' });
+      const id = georefMatch[1];
+      if (!this._listMaps().some((m) => m.id === id)) return this._json(res, 404, { error: 'no such map' });
+      const body = await readJson(req);
+      const affine = body.affine;
+      if (!Array.isArray(affine) || affine.length !== 6 || !affine.every(Number.isFinite)) return this._json(res, 400, { error: 'affine: 6 numbers' });
+      const dir = path.join(this.config.dataDir, 'maps');
+      fs.mkdirSync(dir, { recursive: true });
+      const record = { affine, points: Array.isArray(body.points) ? body.points.slice(0, 50) : [], rmsM: body.rmsM, by: user.name, at: new Date().toISOString() };
+      fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(record, null, 2));
+      this._audit({ user: user.name, ip, type: 'map.georef', body: { id, rmsM: body.rmsM, points: record.points.length } });
+      return this._json(res, 200, { maps: this._listMaps() });
+    }
+    if (georefMatch && req.method === 'DELETE') {
+      if (!user || user.role !== 'admin') return this._json(res, 403, { error: 'admin only' });
+      fs.rmSync(path.join(this.config.dataDir, 'maps', `${georefMatch[1]}.json`), { force: true });
+      this._audit({ user: user.name, ip, type: 'map.georef.reset', body: { id: georefMatch[1] } });
+      return this._json(res, 200, { maps: this._listMaps() });
+    }
+
     if (url.pathname.startsWith('/api/')) return this._json(res, 404, { error: 'not found' });
+
+    // map imagery only for logged-in users
+    if (url.pathname.startsWith('/maps/') && !user) {
+      res.writeHead(401, { 'Content-Type': 'text/plain' });
+      return res.end('not logged in');
+    }
 
     // static files; the app itself needs a session
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
@@ -196,8 +267,38 @@ class Gateway {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
       return res.end('not found');
     }
-    res.writeHead(200, Object.assign({ 'Content-Type': contentType(full), 'Cache-Control': 'no-cache' }, securityHeaders()));
+    const cache = url.pathname.startsWith('/maps/') && full.endsWith('.jpg') ? 'private, max-age=86400' : 'no-cache';
+    res.writeHead(200, Object.assign({ 'Content-Type': contentType(full), 'Cache-Control': cache }, securityHeaders()));
     fs.createReadStream(full).pipe(res);
+  }
+
+  /** Maps under public/maps/<id>/map.json, with any saved calibration (data/maps/<id>.json) applied. */
+  _listMaps() {
+    const root = path.join(PUBLIC, 'maps');
+    if (!fs.existsSync(root)) return [];
+    const maps = [];
+    for (const id of fs.readdirSync(root).sort()) {
+      const file = path.join(root, id, 'map.json');
+      if (!fs.existsSync(file)) continue;
+      try {
+        const map = JSON.parse(fs.readFileSync(file, 'utf8'));
+        map.id = id;
+        map.calibrated = false;
+        const override = path.join(this.config.dataDir, 'maps', `${id}.json`);
+        if (fs.existsSync(override)) {
+          const saved = JSON.parse(fs.readFileSync(override, 'utf8'));
+          if (Array.isArray(saved.affine) && saved.affine.length === 6) {
+            map.affine = saved.affine;
+            map.calibrated = true;
+            map.calibration = { points: (saved.points || []).length, rmsM: saved.rmsM, by: saved.by, at: saved.at };
+          }
+        }
+        maps.push(map);
+      } catch (err) {
+        console.log(`[gateway] bad map ${id}: ${err.message}`);
+      }
+    }
+    return maps;
   }
 
   _json(res, status, body) {
@@ -474,6 +575,7 @@ function contentType(file) {
       '.png': 'image/png',
       '.svg': 'image/svg+xml',
       '.ico': 'image/x-icon',
+      '.jpg': 'image/jpeg',
     }[path.extname(file).toLowerCase()] || 'application/octet-stream'
   );
 }

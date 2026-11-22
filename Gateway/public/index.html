@@ -3,81 +3,98 @@
 <head>
 <meta charset="utf-8">
 <title>SimSpark - scenario control</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css"><link rel="icon" href="favicon.svg">
 </head>
-<body>
+<body class="app">
 <header>
   <h1>SIMSPARK</h1>
   <span>generator: <span id="gen" class="bad">-</span></span>
+  <span id="clockTop" class="dim"></span>
   <span class="spacer"></span>
   <span id="who" class="badge">-</span>
   <button id="logout">Log out</button>
 </header>
-<main>
-<div>
-  <section>
-    <h2>Clock</h2>
-    <div class="row"><span id="clock" class="dim">-</span></div>
-    <div class="row">
-      <button class="op" data-cmd="clock.play">Play</button>
-      <button class="op" data-cmd="clock.pause">Pause</button>
-      <button class="op" data-cmd="clock.stop">Stop / Reset</button>
-      <span class="dim">time scale</span>
-      <button class="op" id="slower">/ 2</button><button class="op" id="faster">x 2</button>
-    </div>
-  </section>
 
-  <section>
-    <h2>Entities</h2>
-    <table id="entities"><thead><tr>
-      <th>id</th><th>lat</th><th>lon</th><th>alt</th><th>hdg</th><th>speed</th><th>wp</th><th>status</th>
-    </tr></thead><tbody></tbody></table>
-  </section>
+<div class="layout">
+  <div class="map-wrap">
+    <div id="map" class="map"></div>
+    <div class="map-toolbar">
+      <select id="mapSel" title="map"></select>
+      <button id="modePan" class="mode on" title="Drag to pan, wheel to zoom, drag a point to move it">Pan</button>
+      <button id="modeAdd" class="mode op" title="Click on the map to add a waypoint to the selected entity">Add points</button>
+      <button id="fit" title="Whole map">Fit</button>
+      <label class="chk"><input type="checkbox" id="follow"> Follow</label>
+    </div>
+    <div class="map-status"><span id="cursor" class="dim">-</span></div>
+  </div>
 
-  <section>
-    <h2>Selected entity: <select id="entitySel"></select></h2>
-    <div class="row">
-      <span class="dim">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
-      <button class="op" id="setCruise">Set</button>
-      <label><input class="op" type="checkbox" id="pathPlanning"> NavMesh path</label>
-      <label><input class="op" type="checkbox" id="avoidObstacles"> Obstacles</label>
-      <label><input class="op" type="checkbox" id="loopRoute"> Loop</label>
-      <button id="focus">Focus camera</button>
-    </div>
-    <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="row">
-      <input id="addLat" class="num op" placeholder="lat"><input id="addLon" class="num op" placeholder="lon">
-      <input id="addIndex" class="short op" placeholder="before #">
-      <button class="op" id="addPoint">Add point</button>
-      <button class="op" id="clearRoute">Clear route</button>
-    </div>
-  </section>
+  <aside>
+    <section>
+      <h2>Clock</h2>
+      <div class="row"><span id="clock" class="dim">-</span></div>
+      <div class="row">
+        <button class="op" data-cmd="clock.play">Play</button>
+        <button class="op" data-cmd="clock.pause">Pause</button>
+        <button class="op" data-cmd="clock.stop">Stop / Reset</button>
+        <button class="op" id="slower">/ 2</button><button class="op" id="faster">x 2</button>
+      </div>
+    </section>
 
-  <section>
-    <h2>Scenario files</h2>
-    <div class="row">
-      <select id="files"></select><button id="refresh">Refresh</button>
-      <input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save">Save</button><button class="op" id="load">Load selected</button>
-    </div>
-  </section>
+    <section>
+      <h2>Entities</h2>
+      <table id="entities"><thead><tr><th>id</th><th>speed</th><th>wp</th><th>status</th></tr></thead><tbody></tbody></table>
+    </section>
 
-  <section id="usersBox" hidden>
-    <h2>Users (admin)</h2>
-    <table id="users"><thead><tr><th>user</th><th>role</th><th>created</th><th></th></tr></thead><tbody></tbody></table>
-    <div class="row">
-      <input id="newName" placeholder="user" size="12"><input id="newPassword" type="password" placeholder="password (8+)" size="14">
-      <select id="newRole"></select><button id="addUser">Add / update</button><span id="usersMsg" class="bad"></span>
-    </div>
-  </section>
+    <section>
+      <h2>Selected: <select id="entitySel"></select> <button id="focusMap" title="Center the map on it">Show</button> <button id="focus" title="Move the generator's camera to it">Camera</button></h2>
+      <div class="row">
+        <span class="dim">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
+        <button class="op" id="setCruise">Set</button>
+      </div>
+      <div class="row">
+        <label class="chk"><input class="op" type="checkbox" id="pathPlanning"> NavMesh</label>
+        <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> Obstacles</label>
+        <label class="chk"><input class="op" type="checkbox" id="loopRoute"> Loop</label>
+      </div>
+      <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row"><button class="op" id="clearRoute">Clear route</button><span class="dim">Add points on the map</span></div>
+    </section>
+
+    <section>
+      <h2>Scenario files</h2>
+      <div class="row">
+        <select id="files"></select><button id="refresh">Refresh</button><button class="op" id="load">Load</button>
+      </div>
+      <div class="row"><input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save">Save</button></div>
+    </section>
+
+    <section id="calibBox" hidden>
+      <h2>Map calibration (admin)</h2>
+      <p class="dim small">Put an entity on a spot you can recognise in the photo (in Unreal), select it, press <b>Pick</b> and click that spot on the map. Two points or more; spread them out.</p>
+      <div class="row"><button id="calibPick">Pick</button><button id="calibUndo">Undo</button><button id="calibClear">Clear</button></div>
+      <div id="calibInfo" class="small dim">no points</div>
+      <div class="row"><button id="calibSave" disabled>Save calibration</button><button id="calibReset">Back to default</button></div>
+    </section>
+
+    <section id="usersBox" hidden>
+      <h2>Users (admin)</h2>
+      <table id="users"><thead><tr><th>user</th><th>role</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row">
+        <input id="newName" placeholder="user" size="10"><input id="newPassword" type="password" placeholder="password (8+)" size="12">
+        <select id="newRole"></select><button id="addUser">Add</button>
+      </div>
+      <div id="usersMsg" class="bad small"></div>
+    </section>
+
+    <section>
+      <h2>Messages <label class="dim chk" style="text-transform:none"><input type="checkbox" id="showState"> state</label></h2>
+      <div id="log"></div>
+    </section>
+  </aside>
 </div>
 
-<div>
-  <section>
-    <h2>Messages <label class="dim" style="text-transform:none"><input type="checkbox" id="showState"> show state</label></h2>
-    <div id="log"></div>
-  </section>
-</div>
-</main>
+<div id="menu" class="menu" hidden></div>
+<script src="map.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
