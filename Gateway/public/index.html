@@ -1,103 +1,191 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="he">
 <head>
 <meta charset="utf-8">
-<title>SimSpark - scenario control</title>
-<link rel="stylesheet" href="style.css"><link rel="icon" href="favicon.svg">
+<title>SimSpark - Scenario Generator</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="icon" href="favicon.svg">
 </head>
-<body class="app">
-<header>
-  <h1>SIMSPARK</h1>
-  <span>generator: <span id="gen" class="bad">-</span></span>
-  <span id="clockTop" class="dim"></span>
+<body class="app shell">
+
+<!-- icons (one sprite, no external files) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 2v28M3 9.5 16 17l13-7.5M3 22.5 16 17l13 5.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".75"/></symbol>
+  <symbol id="i-scenario" viewBox="0 0 24 24"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="currentColor"/></symbol>
+  <symbol id="i-entities" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zm-10 9 10 5 10-5M2 16l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plans" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 17c6 0 2-9 8-10" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M6 3.5v17L20 12z" fill="currentColor"/></symbol>
+  <symbol id="i-analysis" viewBox="0 0 24 24"><path d="M4 20V10h4v10zm6 0V4h4v16zm6 0v-7h4v7z" fill="currentColor"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.6 5-.1-3 2-1.6-2-3.4-2.4 1a8 8 0 0 0-2.6-1.5L15 2.5h-4l-.5 2.5A8 8 0 0 0 8 6.5l-2.4-1-2 3.4 2 1.6a8 8 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a8 8 0 0 0 2.6 1.5l.4 2.5h4l.5-2.5a8 8 0 0 0 2.6-1.5l2.4 1 2-3.4z" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M5 5h14v14H5z" fill="currentColor"/></symbol>
+  <symbol id="i-ff" viewBox="0 0 24 24"><path d="M3 5v14l9-7zm9 0v14l9-7z" fill="currentColor"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6zM14 2v5h5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+</svg>
+
+<!-- top bar: product, workspaces, session -->
+<header class="topbar">
+  <div class="brand"><svg class="logo"><use href="#i-logo"/></svg><span class="brand-name">SimSpark</span><span class="brand-sub" data-i18n="app.sub">Scenario Generator</span></div>
+  <nav class="workspaces" id="workspaces">
+    <button data-ws="scenario"><svg><use href="#i-scenario"/></svg><span data-i18n="ws.scenario">Scenario</span></button>
+    <button data-ws="entities"><svg><use href="#i-entities"/></svg><span data-i18n="ws.entities">Entities</span></button>
+    <button data-ws="plans"><svg><use href="#i-plans"/></svg><span data-i18n="ws.plans">Plans</span></button>
+    <button data-ws="run"><svg><use href="#i-run"/></svg><span data-i18n="ws.run">Run</span></button>
+    <button data-ws="analysis"><svg><use href="#i-analysis"/></svg><span data-i18n="ws.analysis">Analysis</span></button>
+    <button data-ws="settings"><svg><use href="#i-settings"/></svg><span data-i18n="ws.settings">Settings</span></button>
+  </nav>
   <span class="spacer"></span>
-  <span id="who" class="badge">-</span>
-  <button id="logout">Log out</button>
+  <span class="session">
+    <span class="chip"><span data-i18n="top.generator">generator</span>: <span id="gen" class="bad">-</span></span>
+    <span id="clockTop" class="dim" hidden></span>
+    <button id="langBtn" class="icon-btn" title="עברית / English"><svg><use href="#i-globe"/></svg><span id="langLabel">EN</span></button>
+    <span id="who" class="badge">-</span>
+    <button id="logout" class="icon-btn"><svg><use href="#i-logout"/></svg><span data-i18n="top.logout">Log out</span></button>
+  </span>
 </header>
 
-<div class="layout">
-  <div class="map-wrap">
-    <div id="map" class="map"></div>
-    <div id="view3d" class="map view3d" hidden></div>
-    <div class="map-toolbar">
-      <button id="view3dBtn" title="Switch between the 2D map and the 3D view (V)">3D</button>
-      <select id="mapSel" title="map"></select>
-      <button id="modePan" class="mode on" title="Drag to pan, wheel to zoom, drag a point to move it">Pan</button>
-      <button id="modeAdd" class="mode op" title="Click on the map to add a waypoint to the selected entity">Add points</button>
-      <button id="fit" title="Whole map">Fit</button>
-      <label class="chk"><input type="checkbox" id="follow"> Follow</label>
-    </div>
-    <div id="calibHint" class="map-hint" hidden></div>
-    <div class="map-status"><span id="cursor" class="dim">-</span></div>
+<!-- the stage: the 3D view (or the 2D map) fills it; panels float over it -->
+<main class="stage">
+  <div id="map" class="map"></div>
+  <div id="view3d" class="map view3d" hidden></div>
+
+  <div class="map-toolbar glass">
+    <button id="view3dBtn" data-i18n-title="map.toggle3dTip" title="Switch between the 2D map and the 3D view (V)">3D</button>
+    <select id="mapSel" title="map"></select>
+    <button id="modePan" class="mode on" data-i18n="map.pan" data-i18n-title="map.panTip" title="Drag to pan, wheel to zoom, drag a point to move it">Pan</button>
+    <button id="modeAdd" class="mode op" data-i18n="map.add" data-i18n-title="map.addTip" title="Click on the map to add a waypoint to the selected entity">Add points</button>
+    <button id="fit" data-i18n="map.fit" data-i18n-title="map.fitTip" title="Whole map">Fit</button>
+    <label class="chk"><input type="checkbox" id="follow"> <span data-i18n="map.follow">Follow</span></label>
   </div>
+  <div id="calibHint" class="map-hint" hidden></div>
+  <div class="map-status glass"><span id="cursor" class="dim">-</span></div>
 
-  <aside>
-    <section>
-      <h2>Clock</h2>
-      <div class="row"><span id="clock" class="dim">-</span></div>
-      <div class="row">
-        <button class="op" data-cmd="clock.play">Play</button>
-        <button class="op" data-cmd="clock.pause">Pause</button>
-        <button class="op" data-cmd="clock.stop">Stop / Reset</button>
-        <button class="op" id="slower">/ 2</button><button class="op" id="faster">x 2</button>
-      </div>
-    </section>
+  <!-- interim workspace panel: the existing tools, grouped by workspace (step 5.1) -->
+  <section class="panel glass" id="wsPanel">
+    <header class="panel-head">
+      <svg class="panel-icon"><use id="wsIcon" href="#i-scenario"/></svg>
+      <h2 id="wsTitle">Scenario</h2>
+      <span class="spacer"></span>
+      <button class="icon-btn collapse" id="wsCollapse" data-i18n-title="panel.collapse" title="Collapse"><svg><use href="#i-chevron"/></svg></button>
+    </header>
+    <div class="panel-body" id="wsBody">
 
-    <section>
-      <h2>Entities</h2>
-      <table id="entities"><thead><tr><th>id</th><th>speed</th><th>wp</th><th>status</th></tr></thead><tbody></tbody></table>
-    </section>
+      <section data-ws="run">
+        <h2 data-i18n="sec.clock">Clock</h2>
+        <div class="row"><span id="clock" class="dim">-</span></div>
+        <div class="row">
+          <button class="op" data-cmd="clock.play" data-i18n="clock.play">Play</button>
+          <button class="op" data-cmd="clock.pause" data-i18n="clock.pause">Pause</button>
+          <button class="op" data-cmd="clock.stop" data-i18n="clock.stop">Stop / Reset</button>
+          <button class="op" id="slower">/ 2</button><button class="op" id="faster">x 2</button>
+        </div>
+      </section>
 
-    <section>
-      <h2>Selected: <select id="entitySel"></select> <button id="focusMap" title="Center the map on it">Show</button> <button id="focus" title="Move the generator's camera to it">Camera</button></h2>
-      <div class="row">
-        <span class="dim">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
-        <button class="op" id="setCruise">Set</button>
-      </div>
-      <div class="row">
-        <label class="chk"><input class="op" type="checkbox" id="pathPlanning"> NavMesh</label>
-        <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> Obstacles</label>
-        <label class="chk"><input class="op" type="checkbox" id="loopRoute"> Loop</label>
-      </div>
-      <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
-      <div class="row"><button class="op" id="clearRoute">Clear route</button><span class="dim">Add points on the map</span></div>
-    </section>
+      <section data-ws="entities run scenario">
+        <h2 data-i18n="sec.entities">Entities</h2>
+        <table id="entities"><thead><tr><th data-i18n="col.id">id</th><th data-i18n="col.speed">speed</th><th data-i18n="col.wp">wp</th><th data-i18n="col.status">status</th></tr></thead><tbody></tbody></table>
+      </section>
 
-    <section>
-      <h2>Scenario files</h2>
-      <div class="row">
-        <select id="files"></select><button id="refresh">Refresh</button><button class="op" id="load">Load</button>
-      </div>
-      <div class="row"><input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save">Save</button></div>
-    </section>
+      <section data-ws="entities">
+        <h2><span data-i18n="sec.selected">Selected</span>: <select id="entitySel"></select> <button id="focusMap" data-i18n="sel.show" data-i18n-title="sel.showTip" title="Center the map on it">Show</button> <button id="focus" data-i18n="sel.camera" data-i18n-title="sel.cameraTip" title="Move the generator's camera to it">Camera</button></h2>
+        <div class="row">
+          <span class="dim" data-i18n="sel.cruise">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
+          <button class="op" id="setCruise" data-i18n="sel.set">Set</button>
+        </div>
+        <div class="row">
+          <label class="chk"><input class="op" type="checkbox" id="pathPlanning"> NavMesh</label>
+          <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> <span data-i18n="sel.obstacles">Obstacles</span></label>
+          <label class="chk"><input class="op" type="checkbox" id="loopRoute"> <span data-i18n="sel.loop">Loop</span></label>
+        </div>
+        <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
+        <div class="row"><button class="op" id="clearRoute" data-i18n="sel.clearRoute">Clear route</button><span class="dim" data-i18n="sel.addHint">Add points on the map</span></div>
+      </section>
 
-    <section id="calibBox" hidden>
-      <h2>Map calibration (admin)</h2>
-      <p class="dim small">1. In Unreal, put an entity on a spot you can recognise in the photo and stop the clock. 2. Select it here, press <b>Pick</b>, and click where it <b>really</b> stands in the photo (not on its icon). 3. Repeat with other spots far apart - at least 3 points. A point with a large error is shown in red; remove it with x.</p>
-      <div class="row"><button id="calibPick">Pick</button><button id="calibUndo">Undo</button><button id="calibClear">Clear</button></div>
-      <div id="calibInfo" class="small dim">no points</div>
-      <div class="row"><button id="calibSave" disabled>Save calibration</button><button id="calibReset">Back to default</button></div>
-    </section>
+      <section data-ws="scenario">
+        <h2 data-i18n="sec.files">Scenario files</h2>
+        <div class="row">
+          <select id="files"></select><button id="refresh" data-i18n="files.refresh">Refresh</button><button class="op" id="load" data-i18n="files.load">Load</button>
+        </div>
+        <div class="row"><input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save" data-i18n="files.save">Save</button></div>
+      </section>
 
-    <section id="usersBox" hidden>
-      <h2>Users (admin)</h2>
-      <table id="users"><thead><tr><th>user</th><th>role</th><th></th></tr></thead><tbody></tbody></table>
-      <div class="row">
-        <input id="newName" placeholder="user" size="10"><input id="newPassword" type="password" placeholder="password (8+)" size="12">
-        <select id="newRole"></select><button id="addUser">Add</button>
-      </div>
-      <div id="usersMsg" class="bad small"></div>
-    </section>
+      <section data-ws="plans" class="future">
+        <h2 data-i18n="ws.plans">Plans</h2>
+        <p class="dim" data-i18n="future.plans">Editing plans for entities and groups - planned, not available yet.</p>
+      </section>
 
-    <section>
-      <h2>Messages <label class="dim chk" style="text-transform:none"><input type="checkbox" id="showState"> state</label></h2>
-      <div id="log"></div>
-    </section>
-  </aside>
-</div>
+      <section data-ws="analysis" class="future">
+        <h2 data-i18n="ws.analysis">Analysis</h2>
+        <p class="dim" data-i18n="future.analysis">Run analysis - planned, not available yet.</p>
+      </section>
+
+      <section data-ws="settings">
+        <h2 data-i18n="sec.display">Display</h2>
+        <div class="row"><label class="chk"><input type="checkbox" id="blurToggle" checked> <span data-i18n="display.blur">Blur behind panels</span></label></div>
+        <div class="row"><span class="dim" data-i18n="display.opacity">Panel opacity</span><input type="range" id="opacityRange" min="55" max="100" value="84"></div>
+      </section>
+
+      <section id="calibBox" data-ws="settings" hidden>
+        <h2 data-i18n="sec.calib">Map calibration (admin)</h2>
+        <p class="dim small" data-i18n-html="calib.help">1. In Unreal, put an entity on a spot you can recognise in the photo and stop the clock. 2. Select it here, press <b>Pick</b>, and click where it <b>really</b> stands in the photo (not on its icon). 3. Repeat with other spots far apart - at least 3 points. A point with a large error is shown in red; remove it with x.</p>
+        <div class="row"><button id="calibPick">Pick</button><button id="calibUndo">Undo</button><button id="calibClear">Clear</button></div>
+        <div id="calibInfo" class="small dim">no points</div>
+        <div class="row"><button id="calibSave" disabled>Save calibration</button><button id="calibReset">Back to default</button></div>
+      </section>
+
+      <section id="usersBox" data-ws="settings" hidden>
+        <h2 data-i18n="sec.users">Users (admin)</h2>
+        <table id="users"><thead><tr><th>user</th><th>role</th><th></th></tr></thead><tbody></tbody></table>
+        <div class="row">
+          <input id="newName" placeholder="user" size="10"><input id="newPassword" type="password" placeholder="password (8+)" size="12">
+          <select id="newRole"></select><button id="addUser" data-i18n="users.add">Add</button>
+        </div>
+        <div id="usersMsg" class="bad small"></div>
+      </section>
+
+      <section data-ws="scenario run entities settings plans analysis">
+        <h2><span data-i18n="sec.messages">Messages</span> <label class="dim chk" style="text-transform:none"><input type="checkbox" id="showState"> state</label></h2>
+        <div id="log"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- persistent run controls -->
+  <section class="playbar glass" id="playbar">
+    <div class="pb-buttons">
+      <button class="op pb-play" data-cmd="clock.play" data-i18n-title="clock.play" title="Play"><svg><use href="#i-play"/></svg></button>
+      <button class="op" data-cmd="clock.stop" data-i18n-title="clock.stop" title="Stop / Reset"><svg><use href="#i-stop"/></svg></button>
+      <button class="op" data-cmd="clock.pause" data-i18n-title="clock.pause" title="Pause"><svg><use href="#i-pause"/></svg></button>
+      <button class="op" id="pbFaster" data-i18n-title="pb.faster" title="Faster (x2)"><svg><use href="#i-ff"/></svg></button>
+    </div>
+    <div class="pb-field">
+      <span class="pb-label" data-i18n="pb.rate">Rate</span>
+      <select id="pbRate" class="op">
+        <option value="0.25">x0.25</option><option value="0.5">x0.5</option><option value="1" selected>x1.0</option>
+        <option value="2">x2</option><option value="4">x4</option><option value="8">x8</option>
+      </select>
+    </div>
+    <div class="pb-field pb-time-wrap">
+      <span class="pb-label" data-i18n="pb.time">Scenario time</span>
+      <span class="pb-time" id="pbTime">00:00:00</span>
+    </div>
+    <div class="pb-field">
+      <span class="pb-label" data-i18n="pb.state">Status</span>
+      <span class="pb-state" id="pbState">-</span>
+    </div>
+  </section>
+</main>
 
 <div id="menu" class="menu" hidden></div>
+<script src="i18n.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
+<script src="shell.js"></script>
 </body>
 </html>

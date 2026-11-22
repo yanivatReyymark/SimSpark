@@ -31,7 +31,7 @@ const mapView = new SimSparkMap.MapView($("map"), {
 // ---------------------------------------------------------------------------
 // 3D view (loaded on first use; three.js is in vendor/)
 
-let view3d = null, in3d = false;
+let view3d = null, in3d = false, startedIn3d = false;
 const views = (fn) => { fn(mapView); if (view3d) fn(view3d); };
 
 async function toggle3D(on = !in3d) {
@@ -94,6 +94,7 @@ async function loadMaps() {
   if (!maps.length) return log("err", "no maps installed (Gateway/public/maps)");
   const keep = currentMap && maps.find((m) => m.id === currentMap.id);
   useMap(keep || maps[0]);
+  if (!startedIn3d && currentMap.terrain3d) { startedIn3d = true; toggle3D(true); }
 }
 
 function useMap(m) {
@@ -310,7 +311,9 @@ function connect() {
 }
 
 function setGenerator(state) {
-  $("gen").textContent = state === null ? "gateway offline" : state;
+  const genText = state === null ? "gateway offline" : state;
+  $("gen").dataset.raw = genText;
+  $("gen").textContent = window.I18N ? I18N.t("gen." + genText, genText) : genText;
   $("gen").className = state === "connected" ? "ok" : "bad";
 }
 
@@ -373,6 +376,7 @@ function applyState(b) {
   $("clock").textContent = text;
   $("clock").className = c.state === "Running" ? "ok" : "dim";
   $("clockTop").textContent = text;
+  window.dispatchEvent(new CustomEvent("simspark:clock", { detail: c }));
   entities = {};
   const tbody = $("entities").tBodies[0];
   tbody.innerHTML = "";

@@ -1,0 +1,110 @@
+"use strict";
+// Interface texts, Hebrew and English. Elements carry data-i18n (text), data-i18n-html (rich text)
+// or data-i18n-title (tooltip). Numbers, coordinates, times and IDs are never translated and stay
+// left-to-right. The choice is kept per browser (localStorage) and, later, in the user's layout.
+
+(function () {
+  const T = {
+    "app.sub": ["Scenario Generator", "מחולל תרחישים"],
+    "ws.scenario": ["Scenario", "תרחיש"],
+    "ws.entities": ["Entities", "ישויות"],
+    "ws.plans": ["Plans", "תכניות"],
+    "ws.run": ["Run", "הרצה"],
+    "ws.analysis": ["Analysis", "ניתוח"],
+    "ws.settings": ["Settings", "הגדרות"],
+    "top.generator": ["generator", "מחולל"],
+    "top.logout": ["Log out", "יציאה"],
+    "map.toggle3dTip": ["Switch between the 2D map and the 3D view (V)", "מעבר בין מפה דו-ממדית לתלת-ממד (V)"],
+    "map.pan": ["Pan", "ניווט"],
+    "map.panTip": ["Drag to pan, wheel to zoom, drag a point to move it", "גרירה להזזה, גלגלת לזום, גרירת נקודה להזזתה"],
+    "map.add": ["Add points", "הוספת נקודות"],
+    "map.addTip": ["Click on the map to add a waypoint to the selected entity", "קליק על המפה מוסיף נקודה למסלול של הישות הנבחרת"],
+    "map.fit": ["Fit", "כל המפה"],
+    "map.fitTip": ["Whole map", "הצגת כל המפה"],
+    "map.follow": ["Follow", "מעקב"],
+    "panel.collapse": ["Collapse", "כיווץ"],
+    "panel.expand": ["Expand", "הרחבה"],
+    "sec.clock": ["Clock", "שעון"],
+    "clock.play": ["Play", "הפעלה"],
+    "clock.pause": ["Pause", "השהיה"],
+    "clock.stop": ["Stop / Reset", "עצירה / איפוס"],
+    "sec.entities": ["Entities", "ישויות"],
+    "col.id": ["id", "ישות"],
+    "col.speed": ["speed", "מהירות"],
+    "col.wp": ["wp", "נקודה"],
+    "col.status": ["status", "מצב"],
+    "sec.selected": ["Selected", "נבחרה"],
+    "sel.show": ["Show", "הצג"],
+    "sel.showTip": ["Center the map on it", "מרכוז המפה עליה"],
+    "sel.camera": ["Camera", "מצלמה"],
+    "sel.cameraTip": ["Move the generator's camera to it", "הזזת המצלמה במחולל אליה"],
+    "sel.cruise": ["cruise m/s", "מהירות שיוט מ'/ש'"],
+    "sel.set": ["Set", "קבע"],
+    "sel.obstacles": ["Obstacles", "מכשולים"],
+    "sel.loop": ["Loop", "לולאה"],
+    "sel.clearRoute": ["Clear route", "ניקוי מסלול"],
+    "sel.addHint": ["Add points on the map", "הוספת נקודות במפה"],
+    "sec.files": ["Scenario files", "קובצי תרחיש"],
+    "files.refresh": ["Refresh", "רענון"],
+    "files.load": ["Load", "טעינה"],
+    "files.save": ["Save", "שמירה"],
+    "future.plans": ["Editing plans for entities and groups - planned, not available yet.", "עריכת תכניות לישויות ולקבוצות - מתוכנן, עדיין לא זמין."],
+    "future.analysis": ["Run analysis - planned, not available yet.", "ניתוח הרצות - מתוכנן, עדיין לא זמין."],
+    "sec.display": ["Display", "תצוגה"],
+    "display.blur": ["Blur behind panels", "טשטוש מאחורי הפאנלים"],
+    "display.opacity": ["Panel opacity", "אטימות הפאנלים"],
+    "sec.calib": ["Map calibration (admin)", "כיול המפה (מנהל)"],
+    "calib.help": [null, "1. ב-Unreal, הצב ישות במקום שאפשר לזהות בתמונה ועצור את השעון. 2. בחר אותה כאן, לחץ <b>Pick</b>, ולחץ איפה שהיא <b>באמת</b> עומדת בתמונה (לא על הסמל שלה). 3. חזור על כך במקומות רחוקים זה מזה - לפחות 3 נקודות. נקודה עם שגיאה גדולה מסומנת באדום; אפשר להסיר אותה ב-x."],
+    "sec.users": ["Users (admin)", "משתמשים (מנהל)"],
+    "users.add": ["Add", "הוספה"],
+    "sec.messages": ["Messages", "הודעות"],
+    "pb.rate": ["Rate", "קצב הרצה"],
+    "pb.time": ["Scenario time", "זמן תרחיש"],
+    "pb.state": ["Status", "מצב"],
+    "pb.faster": ["Faster (x2)", "מהר יותר (x2)"],
+    "state.Running": ["Running", "רץ"],
+    "state.Paused": ["Paused", "מושהה"],
+    "state.Stopped": ["Stopped", "עצור"],
+    "gen.connected": ["connected", "מחובר"],
+    "gen.disconnected": ["disconnected", "מנותק"],
+    "gen.gateway offline": ["gateway offline", "השער לא זמין"],
+  };
+
+  const originals = new WeakMap(); // element -> English text found in the page
+  let lang = "he";
+  try { lang = localStorage.getItem("simspark.lang") || "he"; } catch (e) { /* storage off */ }
+
+  function t(key, fallback) {
+    const row = T[key];
+    if (!row) return fallback !== undefined ? fallback : key;
+    const v = lang === "he" ? row[1] : row[0];
+    return v == null ? (fallback !== undefined ? fallback : row[0]) : v;
+  }
+
+  function apply(root = document) {
+    document.documentElement.lang = lang;
+    document.body.classList.toggle("rtl", lang === "he");
+    root.querySelectorAll("[data-i18n]").forEach((el) => {
+      if (!originals.has(el)) originals.set(el, el.textContent);
+      el.textContent = t(el.dataset.i18n, originals.get(el));
+    });
+    root.querySelectorAll("[data-i18n-html]").forEach((el) => {
+      if (!originals.has(el)) originals.set(el, el.innerHTML);
+      const v = lang === "he" ? (T[el.dataset.i18nHtml] || [])[1] : null;
+      el.innerHTML = v || originals.get(el);
+    });
+    root.querySelectorAll("[data-i18n-title]").forEach((el) => {
+      if (!el.dataset.titleEn) el.dataset.titleEn = el.title;
+      el.title = t(el.dataset.i18nTitle, el.dataset.titleEn);
+    });
+    window.dispatchEvent(new CustomEvent("simspark:lang", { detail: lang }));
+  }
+
+  function setLang(next) {
+    lang = next === "en" ? "en" : "he";
+    try { localStorage.setItem("simspark.lang", lang); } catch (e) { /* storage off */ }
+    apply();
+  }
+
+  window.I18N = { t, apply, setLang, get lang() { return lang; } };
+})();
