@@ -170,6 +170,9 @@ function calibrationInfo(points, fit) {
     if (Math.abs(scaleChange) > 10) warnings.push(`scale changes by ${scaleChange.toFixed(0)}%`);
     if (Math.abs(rotChange) > 5) warnings.push(`rotation changes by ${rotChange.toFixed(1)}°`);
     if (points.length >= 3 && fit.rmsM > 3) warnings.push("large errors - check the red points");
+    let spread = 0;
+    for (const a of points) for (const b of points) spread = Math.max(spread, Math.hypot(a.e - b.e, a.n - b.n));
+    if (spread < 150) warnings.push(`points only ${spread.toFixed(0)} m apart - spread them across the map (150 m or more), otherwise scale and rotation are guessed`);
   }
   if (points.length && points.length < 3) {
     const need = document.createElement("div");
