@@ -39,13 +39,21 @@ async function toggle3D(on = !in3d) {
     try {
       const mod = await import("./view3d.js");
       view3d = new mod.View3D($("view3d"), {
+        canEdit: canOperate,
         onSelect: (id) => select(id),
+        onAddPoint: (lat, lon) => {
+          if (!selected) return log("err", "select an entity first");
+          send("route.add", { entityId: selected, lat, lon });
+        },
+        onMovePoint: (id, index, lat, lon) => send("route.move", { entityId: id, index, lat, lon }),
+        onWaypointMenu: (id, index, point) => waypointMenu(id, index, point),
         onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
       });
       await view3d.setMap(currentMap);
       view3d.setScenario(scenario);
       view3d.setState(Object.values(entities));
       view3d.setSelected(selected);
+      view3d.setMode(mapView.mode === "add" ? "add" : "pan");
     } catch (err) {
       return log("err", `3D view failed: ${err.message}`);
     }
@@ -63,7 +71,6 @@ async function toggle3D(on = !in3d) {
       const across = Math.min(mapView.w, mapView.h) / mapView.view.scale * mPerPx; // metres visible
       view3d.focusOn(c.lat, c.lon, Math.max(40, Math.min(1500, across * 0.9)));
     }
-    if (setMode && mapView.mode === "add") setMode("pan");
   } else {
     const t = view3d.target();
     if (t) mapView.centerOn(t.lat, t.lon, Math.max(40, Math.min(1500, t.dist * 1.1)));
@@ -100,11 +107,12 @@ function useMap(m) {
 }
 
 $("mapSel").onchange = (e) => useMap(maps.find((m) => m.id === e.target.value));
-$("fit").onclick = () => mapView.fit();
+$("fit").onclick = () => (in3d && view3d ? view3d.fit() : mapView.fit());
 $("follow").onchange = (e) => mapView.setFollow(e.target.checked);
 
 function setMode(mode) {
   mapView.setMode(mode);
+  if (view3d) view3d.setMode(mode);
   $("modePan").classList.toggle("on", mode === "pan");
   $("modeAdd").classList.toggle("on", mode === "add");
   $("calibPick").classList.toggle("on", mode === "calibrate");

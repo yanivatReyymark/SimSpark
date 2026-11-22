@@ -49,7 +49,8 @@ bridges), the live entities and the routes. Each browser has its own camera.
 Controls: click the view to capture the mouse (Esc frees it), or hold the right button to look;
 **W A S D** move along the view, **Space/E** up, **C/Q** down, **Shift** x4, wheel changes the
 speed; with the mouse captured, a left click selects the entity under the crosshair; **F** flies
-to the selected entity, **G** follows it. Route editing stays in 2D.
+to the selected entity, **G** follows it. **Add points** and **Fit** work in 3D too: in Add mode a
+click on the ground adds a waypoint; drag a waypoint to move it, right-click it for the menu.
 
 The terrain comes from Unreal: press Play, then **Export 3D** in the panel's Web row. It writes
 `public/maps/<id>/terrain.bin`, `terrain.json`, `objects.json` and `models.bin`: heights from the

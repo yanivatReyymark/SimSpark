@@ -63,7 +63,7 @@ export class View3D {
     this.notice.className = "view3d-notice";
     this.notice.hidden = true;
     container.appendChild(this.notice);
-    this.help.innerHTML = "Click: capture mouse (Esc frees) · Right-drag: look · <b>WASD</b> move · <b>Space/E</b> up · <b>C/Q</b> down · <b>Shift</b> fast · wheel: speed · <b>F</b> fly to selected · <b>G</b> follow";
+    this.help.innerHTML = "Click: capture mouse (Esc frees) · Right-drag: look · <b>WASD</b> move · <b>Space/E</b> up · <b>C/Q</b> down · <b>Shift</b> fast · wheel: speed · <b>F</b> fly to selected · <b>G</b> follow · drag a point to move it, right-click it for the menu";
     container.appendChild(this.help);
 
     this.scene = new THREE.Scene();
@@ -87,6 +87,8 @@ export class View3D {
     this.speed = 15; // m/s
     this.keys = new Set();
     this.follow = false;
+    this.mode = "pan"; // pan | add
+    this.drag = null;  // { entityId, index, route }
     this.routesDirty = true;
     this.lastTime = performance.now();
     this.cursorAt = 0;
@@ -151,6 +153,19 @@ export class View3D {
   setScenario(doc) { this.scenario = doc; this.routesDirty = true; }
 
   setSelected(id) { this.selected = id; this.routesDirty = true; for (const m of this.entityMeshes.values()) m.key = ""; }
+
+  setMode(mode) {
+    this.mode = mode === "add" ? "add" : "pan";
+    this.canvas.style.cursor = this.mode === "add" ? "copy" : "crosshair";
+  }
+
+  /** The whole map, seen from the south-west. */
+  fit() {
+    const t = this.terrain;
+    if (!t) return;
+    const w = (t.cols - 1) * t.spacingM, h = (t.rows - 1) * t.spacingM;
+    this.lookAtEN(t.west + w / 2, t.north - h / 2, Math.max(w, h) * 0.95);
+  }
 
   /** applyAffine: the 2D page previews a calibration -> re-drape the texture. */
   applyAffine(affine) { if (this.map) { this.map = { ...this.map, affine }; this.setMap(this.map); } }
@@ -380,7 +395,7 @@ export class View3D {
     this.routesDirty = false;
     if (!this.scenario || !this.frame || !this.terrain) return;
     for (const ent of this.scenario.entities || []) {
-      const route = ent.route || [];
+      const route = this.drag && this.drag.entityId === ent.id ? this.drag.route : ent.route || [];
       if (!route.length) continue;
       const sel = ent.id === this.selected;
       const color = sel ? 0xffb020 : 0x7fa7d9;
@@ -399,11 +414,12 @@ export class View3D {
       this.groups.routes.add(line);
       const ball = new THREE.SphereGeometry(sel ? 0.9 : 0.6, 12, 8);
       const mat = new THREE.MeshBasicMaterial({ color });
-      for (const p of en.slice(state && sel ? 1 : 0)) {
+      en.slice(state && sel ? 1 : 0).forEach((p, index) => {
         const s = new THREE.Mesh(ball, mat);
         s.position.copy(this._v(p.e, p.n, 0.9));
+        s.userData = { waypoint: true, entityId: ent.id, index, lat: route[index].lat, lon: route[index].lon };
         this.groups.routes.add(s);
-      }
+      });
     }
   }
 
@@ -421,18 +437,75 @@ export class View3D {
   _bindInput() {
     const c = this.canvas;
     let dragLook = false;
-    c.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    c.addEventListener("contextmenu", (ev) => ev.preventDefault(), true);
+    const ndcOf = (ev) => {
+      const r = c.getBoundingClientRect();
+      return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    };
+    const canEdit = () => !this.opt.canEdit || this.opt.canEdit();
     c.addEventListener("mousedown", (ev) => {
       c.focus();
-      if (ev.button === 2) { dragLook = true; return; }
-      if (ev.button !== 0) return;
-      if (document.pointerLockElement === c) this._pick(new THREE.Vector2(0, 0));
-      else {
-        // a click on an entity selects it; anywhere else captures the mouse
-        const r = c.getBoundingClientRect();
-        const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-        if (!this._pick(ndc)) c.requestPointerLock();
+      const locked = document.pointerLockElement === c;
+      const ndc = locked ? new THREE.Vector2(0, 0) : ndcOf(ev);
+      if (ev.button === 2) {
+        const wp = locked ? null : this._pickWaypoint(ndc);
+        if (wp && canEdit() && this.opt.onWaypointMenu) { this._menuAt = wp; return; } // menu on contextmenu
+        dragLook = true;
+        return;
       }
+      if (ev.button !== 0) return;
+      if (this.mode === "add") {
+        // add a waypoint where the cursor (or the crosshair) meets the ground
+        const hit = this._raycastGround(ndc);
+        if (hit && canEdit() && this.opt.onAddPoint) { const g = this.frame.toLatLon(hit.x, -hit.z); this.opt.onAddPoint(g.lat, g.lon); }
+        return;
+      }
+      if (!locked) {
+        const wp = this._pickWaypoint(ndc);
+        if (wp && canEdit()) {
+          const ent = (this.scenario.entities || []).find((x) => x.id === wp.entityId);
+          this.drag = { entityId: wp.entityId, index: wp.index, route: (ent.route || []).map((p) => ({ ...p })), moved: false };
+          if (this.opt.onSelect && wp.entityId !== this.selected) this.opt.onSelect(wp.entityId);
+          return;
+        }
+      }
+      if (this._pick(ndc)) return;
+      if (!locked) c.requestPointerLock();
+    });
+    c.addEventListener("contextmenu", (ev) => {
+      if (this._menuAt) { const wp = this._menuAt; this._menuAt = null; this.opt.onWaypointMenu(wp.entityId, wp.index, { lat: wp.lat, lon: wp.lon }); }
+    });
+    c.addEventListener("mousemove", (ev) => {
+      if (document.pointerLockElement === c || !this.frame) return;
+      const ndc = ndcOf(ev);
+      if (this.drag) {
+        const hit = this._raycastGround(ndc);
+        if (hit) {
+          const g = this.frame.toLatLon(hit.x, -hit.z);
+          this.drag.route[this.drag.index] = { lat: g.lat, lon: g.lon };
+          this.drag.moved = true;
+          this.routesDirty = true;
+        }
+      }
+      const now = performance.now();
+      if (now - (this._hoverAt || 0) > 60) {
+        this._hoverAt = now;
+        const hit = this._raycastGround(ndc);
+        if (hit && this.opt.onCursor) { const g = this.frame.toLatLon(hit.x, -hit.z); this.opt.onCursor({ lat: g.lat, lon: g.lon }); }
+        this._mouseOverGround = !!hit;
+        if (!this.drag && this.mode !== "add") c.style.cursor = this._pickWaypoint(ndc) ? "grab" : "crosshair";
+      }
+    });
+    window.addEventListener("mouseup", (ev) => {
+      if (ev.button !== 0 || !this.drag) return;
+      const d = this.drag;
+      this.drag = null;
+      if (d.moved && this.opt.onMovePoint) {
+        const p = d.route[d.index];
+        this.scenario = { ...this.scenario, entities: this.scenario.entities.map((x) => (x.id === d.entityId ? { ...x, route: d.route } : x)) }; // optimistic
+        this.opt.onMovePoint(d.entityId, d.index, p.lat, p.lon);
+      }
+      this.routesDirty = true;
     });
     window.addEventListener("mouseup", (ev) => { if (ev.button === 2) dragLook = false; });
     window.addEventListener("mousemove", (ev) => {
@@ -470,6 +543,24 @@ export class View3D {
       if (o && !o.userData.foreign) { if (this.opt.onSelect) this.opt.onSelect(o.userData.entityId); return true; }
     }
     return false;
+  }
+
+  _pickWaypoint(ndc) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const balls = this.groups.routes.children.filter((o) => o.userData.waypoint);
+    // spheres are small: also accept a near miss within ~12 px
+    const hit = ray.intersectObjects(balls, false)[0];
+    if (hit) return hit.object.userData;
+    let best = null, bestD = 12;
+    const r = this.canvas.getBoundingClientRect();
+    for (const b of balls) {
+      const p = b.position.clone().project(this.camera);
+      if (p.z > 1) continue;
+      const d = Math.hypot(((p.x - ndc.x) * r.width) / 2, ((p.y - ndc.y) * r.height) / 2);
+      if (d < bestD) { bestD = d; best = b.userData; }
+    }
+    return best;
   }
 
   _flyToSelected() {
@@ -533,6 +624,10 @@ export class View3D {
     cam.rotation.set(this.pitch, this.yaw, 0);
 
     this._syncEntities();
+    // waypoints keep a usable size on screen when seen from far away
+    for (const b of this.groups.routes.children) {
+      if (b.userData.waypoint) b.scale.setScalar(Math.max(1, cam.position.distanceTo(b.position) / 70));
+    }
     this.renderer.render(this.scene, cam);
 
     // HUD, a few times a second
