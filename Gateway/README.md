@@ -20,6 +20,11 @@ closed network.
 3. Create an HTTPS certificate:
    `powershell -ExecutionPolicy Bypass -File make-cert.ps1 -HostName <server-name> -IpAddress <server-ip>`
    Without a certificate the gateway still runs, over plain HTTP, and prints a warning.
+   The certificate is self-signed, so browsers show "Not secure" (the traffic is still encrypted)
+   until it is trusted: on every PC that opens the page run
+   `powershell -ExecutionPolicy Bypass -File trust-cert.ps1` (with `-CertFile <copy of certs\server.cer>`
+   on other PCs), answer Yes, and restart the browser. Use the server name you gave `-HostName`
+   (or localhost on the server itself) in the address - other names do not match the certificate.
 4. Create the first user (it asks for the password):
    `node server.js adduser <name> admin`
 5. Start it: `start-gateway.cmd` (or `node server.js`), then open `https://<server>:8443`.
