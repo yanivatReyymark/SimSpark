@@ -77,6 +77,10 @@ In the map: wheel = zoom, drag = pan, **Add points** = click to append waypoints
 selected entity, drag a waypoint = move it, right-click a waypoint = edit / insert / delete,
 hover = coordinates. Map imagery is only served to logged-in users.
 
+To give the source orthophoto itself GIS georeferencing (Israel TM Grid, EPSG:2039; world
+file + .prj + .aux.xml next to the PNG, opened in place by QGIS / ArcGIS / GDAL), run after any
+calibration: `python tools/write-worldfiles.py givatnili <ortho.png> [...]` (needs pyproj).
+
 ## Files
 
 | path | what |
