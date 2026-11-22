@@ -2,6 +2,13 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
+#include "Dom/JsonObject.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -233,6 +240,18 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 
 		FileStatusText = ScenarioUI_Text(Tree, TEXT("Scenarios: Saved/Scenarios/"), 13, ScenarioUI_Dim);
 		AddLine(FileStatusText, 4.f);
+		// Web interface (gateway): start it from here, open it in the browser
+		UHorizontalBox* WebRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		WebStartBtn = ScenarioUI_Button(Tree, TEXT("Web: Start"));
+		WebOpenBtn = ScenarioUI_Button(Tree, TEXT("Open in browser"));
+		WebStopBtn = ScenarioUI_Button(Tree, TEXT("Stop"));
+		WebStatusText = ScenarioUI_Text(Tree, TEXT(""), 13, ScenarioUI_Dim);
+		ScenarioUI_AddToRow(WebRow, WebStartBtn);
+		ScenarioUI_AddToRow(WebRow, WebOpenBtn);
+		ScenarioUI_AddToRow(WebRow, WebStopBtn, 10.f);
+		ScenarioUI_AddToRow(WebRow, WebStatusText);
+		AddLine(WebRow, 10.f);
+
 		ApiStatusText = ScenarioUI_Text(Tree, TEXT("API: -"), 13, ScenarioUI_Dim);
 		AddLine(ApiStatusText, 2.f);
 
@@ -373,6 +392,9 @@ void UScenarioPanelWidget::NativeConstruct()
 	if (ObstaclesBtn)  ObstaclesBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnToggleObstacles);
 	if (SaveBtn)       SaveBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnSaveScenario);
 	if (LoadBtn)       LoadBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnLoadScenario);
+	if (WebStartBtn)   WebStartBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStart);
+	if (WebOpenBtn)    WebOpenBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebOpen);
+	if (WebStopBtn)    WebStopBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStop);
 	if (WaypointApplyBtn)  WaypointApplyBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointApply);
 	if (WaypointDeleteBtn) WaypointDeleteBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointDelete);
 	if (WaypointCloseBtn)  WaypointCloseBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointClose);
@@ -390,6 +412,7 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		return;
 
 	Ctrl->UpdateFrame();
+	UpdateWebStatus();
 	if (ApiStatusText && GetWorld())
 	{
 		FString Status;
@@ -1003,4 +1026,162 @@ void UScenarioPanelWidget::OnToggleObstacles()
 	if (AScenarioControlActor* Ctrl = Control.Get())
 		if (UScenarioEntityComponent* Entity = Ctrl->GetSelectedEntity())
 			Entity->bAvoidObstacles = !Entity->bAvoidObstacles;
+}
+
+// ---------------------------------------------------------------------------
+// Web interface (the gateway in <Project>/Gateway, Node.js)
+
+namespace
+{
+	/** The gateway process started from this panel (kept across Play sessions of the editor). */
+	FProcHandle GScenarioGatewayProc;
+	FString GScenarioGatewayError;
+	double GScenarioGatewayErrorAt = 0.0;
+	FString GScenarioGatewayUrl; // cached: read from the gateway config on first use / on Start
+
+	void ScenarioWeb_SetError(const FString& Error)
+	{
+		GScenarioGatewayError = Error;
+		GScenarioGatewayErrorAt = FPlatformTime::Seconds();
+	}
+
+	FString ScenarioWeb_Dir()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Gateway")));
+	}
+
+	/** https://localhost:<port> from the gateway config (https when a certificate is installed). */
+	FString ScenarioWeb_ReadUrl()
+	{
+		const FString Dir = ScenarioWeb_Dir();
+		int32 Port = 8443;
+		static const TCHAR* const ConfigNames[] = { TEXT("config.json"), TEXT("config.example.json") };
+		for (const TCHAR* Name : ConfigNames)
+		{
+			FString Text;
+			if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Dir, Name)))
+				continue;
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+			const TSharedPtr<FJsonObject>* Listen = nullptr;
+			if (FJsonSerializer::Deserialize(Reader, Root) && Root.IsValid() && Root->TryGetObjectField(TEXT("listen"), Listen))
+				(*Listen)->TryGetNumberField(TEXT("port"), Port);
+			break;
+		}
+		const bool bTls = FPaths::FileExists(FPaths::Combine(Dir, TEXT("certs/server.pfx")))
+			|| FPaths::FileExists(FPaths::Combine(Dir, TEXT("certs/server.crt")));
+		return FString::Printf(TEXT("%s://localhost:%d"), bTls ? TEXT("https") : TEXT("http"), Port);
+	}
+
+	FString ScenarioWeb_Url()
+	{
+		if (GScenarioGatewayUrl.IsEmpty())
+			GScenarioGatewayUrl = ScenarioWeb_ReadUrl();
+		return GScenarioGatewayUrl;
+	}
+
+	bool ScenarioWeb_OwnProcessRunning()
+	{
+		return GScenarioGatewayProc.IsValid() && FPlatformProcess::IsProcRunning(GScenarioGatewayProc);
+	}
+}
+
+void UScenarioPanelWidget::OnWebStart()
+{
+	GScenarioGatewayError.Reset();
+	GScenarioGatewayUrl.Reset(); // re-read the config
+	const UScenarioApiSubsystem* Api = GetWorld() ? GetWorld()->GetSubsystem<UScenarioApiSubsystem>() : nullptr;
+	if ((Api && Api->IsGatewayConnected()) || ScenarioWeb_OwnProcessRunning())
+		return; // already running (from here, a console or the background task)
+
+	const FString Dir = ScenarioWeb_Dir();
+	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("server.js"))))
+	{
+		ScenarioWeb_SetError(TEXT("Gateway folder not found"));
+		return;
+	}
+
+	// node.exe from PATH; hidden, detached - its output goes to Gateway/data/gateway.log
+	uint32 ProcessId = 0;
+	GScenarioGatewayProc = FPlatformProcess::CreateProc(TEXT("node.exe"), TEXT("server.js"),
+		/*bLaunchDetached=*/true, /*bLaunchHidden=*/true, /*bLaunchReallyHidden=*/true, &ProcessId, 0, *Dir, nullptr);
+	if (!GScenarioGatewayProc.IsValid())
+		ScenarioWeb_SetError(TEXT("cannot start node.exe - install Node.js 22 or later"));
+	else
+		UE_LOG(LogTemp, Log, TEXT("Web gateway started (pid %u) in %s"), ProcessId, *Dir);
+}
+
+void UScenarioPanelWidget::OnWebOpen()
+{
+	FString Error;
+	FPlatformProcess::LaunchURL(*ScenarioWeb_Url(), nullptr, &Error);
+	if (!Error.IsEmpty())
+		ScenarioWeb_SetError(Error);
+}
+
+void UScenarioPanelWidget::OnWebStop()
+{
+	if (ScenarioWeb_OwnProcessRunning())
+	{
+		FPlatformProcess::TerminateProc(GScenarioGatewayProc, /*KillTree=*/true);
+		FPlatformProcess::CloseProc(GScenarioGatewayProc);
+		GScenarioGatewayProc.Reset();
+	}
+	else
+	{
+		ScenarioWeb_SetError(TEXT("not started from here (console window or background task)"));
+	}
+}
+
+void UScenarioPanelWidget::UpdateWebStatus()
+{
+	if (!WebStatusText)
+		return;
+
+	const UScenarioApiSubsystem* Api = GetWorld() ? GetWorld()->GetSubsystem<UScenarioApiSubsystem>() : nullptr;
+	const bool bConnected = Api && Api->IsGatewayConnected();
+	const bool bOwn = ScenarioWeb_OwnProcessRunning();
+	if (GScenarioGatewayProc.IsValid() && !bOwn)
+	{
+		// started from here but already exited (port busy, bad config, missing cert passphrase...)
+		int32 ReturnCode = 0;
+		FPlatformProcess::GetProcReturnCode(GScenarioGatewayProc, &ReturnCode);
+		FPlatformProcess::CloseProc(GScenarioGatewayProc);
+		GScenarioGatewayProc.Reset();
+		ScenarioWeb_SetError(FString::Printf(TEXT("gateway exited (code %d) - see Gateway\\data\\gateway.log"), ReturnCode));
+		GScenarioGatewayErrorAt += 9.0; // keep this one visible ~15 s
+	}
+
+	if (!GScenarioGatewayError.IsEmpty() && FPlatformTime::Seconds() - GScenarioGatewayErrorAt > 6.0)
+		GScenarioGatewayError.Reset();
+
+	FString Text;
+	FLinearColor Color = ScenarioUI_Dim;
+	if (!GScenarioGatewayError.IsEmpty())
+	{
+		Text = GScenarioGatewayError;
+		Color = FLinearColor(1.f, 0.4f, 0.4f);
+	}
+	else if (bConnected)
+	{
+		Text = TEXT("running  ") + ScenarioWeb_Url();
+		Color = FLinearColor(0.4f, 1.f, 0.4f);
+	}
+	else if (bOwn)
+	{
+		Text = TEXT("starting...");
+		Color = ScenarioUI_Accent;
+	}
+	else
+	{
+		Text = TEXT("not running");
+	}
+	WebStatusText->SetText(FText::FromString(Text));
+	WebStatusText->SetColorAndOpacity(FSlateColor(Color));
+	if (WebStartBtn)
+		WebStartBtn->SetIsEnabled(!bConnected && !bOwn);
+	if (WebStopBtn)
+		WebStopBtn->SetIsEnabled(bOwn);
+	if (WebOpenBtn)
+		WebOpenBtn->SetIsEnabled(bConnected);
 }

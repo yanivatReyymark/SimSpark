@@ -72,6 +72,9 @@ protected:
 	UFUNCTION() void OnTogglePathPlanning();
 	UFUNCTION() void OnToggleNavMeshView();
 	UFUNCTION() void OnToggleObstacles();
+	UFUNCTION() void OnWebStart();
+	UFUNCTION() void OnWebOpen();
+	UFUNCTION() void OnWebStop();
 	UFUNCTION() void OnSaveScenario();
 	UFUNCTION() void OnLoadScenario();
 	UFUNCTION() void OnWaypointApply();
@@ -121,6 +124,11 @@ private:
 	UPROPERTY() TObjectPtr<UEditableTextBox> ScenarioNameBox;
 	UPROPERTY() TObjectPtr<UTextBlock> FileStatusText;
 	UPROPERTY() TObjectPtr<UTextBlock> ApiStatusText;
+	UPROPERTY() TObjectPtr<UButton> WebStartBtn;
+	UPROPERTY() TObjectPtr<UButton> WebOpenBtn;
+	UPROPERTY() TObjectPtr<UButton> WebStopBtn;
+	UPROPERTY() TObjectPtr<UTextBlock> WebStatusText;
+	void UpdateWebStatus();
 
 	// hover tooltip (follows the mouse over a waypoint)
 	UPROPERTY() TObjectPtr<UBorder> WaypointTip;

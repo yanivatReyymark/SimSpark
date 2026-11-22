@@ -144,6 +144,16 @@ FString UScenarioApiSubsystem::GetStatusText() const
 	return FString::Printf(TEXT("API: ws port %d   %d client%s"), Port, Count, Count == 1 ? TEXT("") : TEXT("s"));
 }
 
+bool UScenarioApiSubsystem::IsGatewayConnected() const
+{
+	for (const TPair<int32, FClientInfo>& Pair : ClientInfo)
+	{
+		if (Pair.Value.bHello && Pair.Value.Name == TEXT("SimSpark gateway"))
+			return true;
+	}
+	return false;
+}
+
 // ---------------------------------------------------------------------------
 // per frame
 

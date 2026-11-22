@@ -50,6 +50,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Scenario|API")
 	FString GetStatusText() const;
 
+	/** True while the Web gateway (client "SimSpark gateway") is connected. */
+	UFUNCTION(BlueprintPure, Category = "Scenario|API")
+	bool IsGatewayConnected() const;
+
 private:
 	struct FClientInfo
 	{
