@@ -75,6 +75,7 @@ protected:
 	UFUNCTION() void OnWebStart();
 	UFUNCTION() void OnWebOpen();
 	UFUNCTION() void OnWebStop();
+	UFUNCTION() void OnWebExport3D();
 	UFUNCTION() void OnTestCircle();
 	UFUNCTION() void OnTestBlock();
 	UFUNCTION() void OnTestStop();
@@ -131,6 +132,7 @@ private:
 	UPROPERTY() TObjectPtr<UButton> WebOpenBtn;
 	UPROPERTY() TObjectPtr<UButton> WebStopBtn;
 	UPROPERTY() TObjectPtr<UTextBlock> WebStatusText;
+	UPROPERTY() TObjectPtr<UButton> WebExportBtn;
 	void UpdateWebStatus();
 
 	// fake UUT simulator (Tools/syncbus/sim-participant.js) for bus / ghost tests

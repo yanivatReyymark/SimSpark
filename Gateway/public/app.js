@@ -28,6 +28,55 @@ const mapView = new SimSparkMap.MapView($("map"), {
   onCalibrationChange: (points, fit) => calibrationInfo(points, fit),
 });
 
+// ---------------------------------------------------------------------------
+// 3D view (loaded on first use; three.js is in vendor/)
+
+let view3d = null, in3d = false;
+const views = (fn) => { fn(mapView); if (view3d) fn(view3d); };
+
+async function toggle3D(on = !in3d) {
+  if (on && !view3d) {
+    try {
+      const mod = await import("./view3d.js");
+      view3d = new mod.View3D($("view3d"), {
+        onSelect: (id) => select(id),
+        onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
+      });
+      await view3d.setMap(currentMap);
+      view3d.setScenario(scenario);
+      view3d.setState(Object.values(entities));
+      view3d.setSelected(selected);
+    } catch (err) {
+      return log("err", `3D view failed: ${err.message}`);
+    }
+  }
+  if (on === in3d) return;
+  in3d = on;
+  document.body.classList.toggle("in3d", on);
+  $("view3dBtn").classList.toggle("on", on);
+  $("view3dBtn").textContent = on ? "2D" : "3D";
+  if (on) {
+    // look at what the 2D map shows
+    const c = mapView.pixelToGeo ? mapView.pixelToGeo(mapView.view.cx, mapView.view.cy) : null;
+    if (c) {
+      const mPerPx = Math.hypot(mapView.affine[0], mapView.affine[3]);
+      const across = Math.min(mapView.w, mapView.h) / mapView.view.scale * mPerPx; // metres visible
+      view3d.focusOn(c.lat, c.lon, Math.max(40, Math.min(1500, across * 0.9)));
+    }
+    if (setMode && mapView.mode === "add") setMode("pan");
+  } else {
+    const t = view3d.target();
+    if (t) mapView.centerOn(t.lat, t.lon, Math.max(40, Math.min(1500, t.dist * 1.1)));
+  }
+  view3d.show(on);
+}
+$("view3dBtn").onclick = () => toggle3D();
+window.addEventListener("keydown", (ev) => {
+  const t = document.activeElement;
+  if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+  if (ev.code === "KeyV" && !ev.ctrlKey && !ev.metaKey) toggle3D();
+});
+
 async function loadMaps() {
   const res = await fetch("/api/maps");
   if (!res.ok) return;
@@ -47,6 +96,7 @@ function useMap(m) {
   mapView.setScenario(scenario);
   mapView.setState(Object.values(entities));
   mapView.setSelected(selected);
+  if (view3d) view3d.setMap(m);
 }
 
 $("mapSel").onchange = (e) => useMap(maps.find((m) => m.id === e.target.value));
@@ -188,6 +238,7 @@ function calibrationInfo(points, fit) {
   $("calibSave").disabled = !(fit && points.length >= 3);
   $("calibSave").dataset.warn = warnings.join("; ");
   mapView.applyAffine(fit ? fit.affine : currentMap.affine); // preview
+  if (view3d) view3d.applyAffine(fit ? fit.affine : currentMap.affine);
 }
 
 $("calibUndo").onclick = () => {
@@ -279,7 +330,7 @@ function handle(msg) {
     case "welcome":
       log("in", `← welcome: ${b.entities.length} entities`);
       scenario = b.scenario;
-      mapView.setScenario(scenario);
+      views((v) => v.setScenario(scenario));
       fillFiles(b.scenarios || []);
       applyState(b);
       if (!selected && b.entities.length) select(b.entities[0].entityId);
@@ -291,7 +342,7 @@ function handle(msg) {
       break;
     case "scenario":
       scenario = b;
-      mapView.setScenario(scenario);
+      views((v) => v.setScenario(scenario));
       renderRoute();
       break;
     case "event":
@@ -332,7 +383,7 @@ function applyState(b) {
     });
     tbody.appendChild(tr);
   }
-  mapView.setState(b.entities || []);
+  views((v) => v.setState(b.entities || []));
   fillEntitySelect(Object.keys(entities));
   syncControls();
 }
@@ -357,7 +408,7 @@ function select(id) {
   selected = id;
   $("entitySel").value = id;
   document.querySelectorAll("#entities tbody tr").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id));
-  mapView.setSelected(id);
+  views((v) => v.setSelected(id));
   syncControls(true);
   renderRoute();
 }

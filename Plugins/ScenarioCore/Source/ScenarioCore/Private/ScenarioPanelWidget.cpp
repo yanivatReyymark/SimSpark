@@ -24,6 +24,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "ScenarioClockSubsystem.h"
 #include "ScenarioControlActor.h"
+#include "ScenarioTerrainExport.h"
 #include "ScenarioEntityComponent.h"
 #include "ScenarioFileLibrary.h"
 #include "ScenarioApiSubsystem.h"
@@ -248,7 +249,9 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		WebStatusText = ScenarioUI_Text(Tree, TEXT(""), 13, ScenarioUI_Dim);
 		ScenarioUI_AddToRow(WebRow, WebStartBtn);
 		ScenarioUI_AddToRow(WebRow, WebOpenBtn);
-		ScenarioUI_AddToRow(WebRow, WebStopBtn, 10.f);
+		ScenarioUI_AddToRow(WebRow, WebStopBtn);
+		WebExportBtn = ScenarioUI_Button(Tree, TEXT("Export 3D"));
+		ScenarioUI_AddToRow(WebRow, WebExportBtn, 10.f);
 		ScenarioUI_AddToRow(WebRow, WebStatusText);
 		AddLine(WebRow, 4.f);
 
@@ -407,6 +410,7 @@ void UScenarioPanelWidget::NativeConstruct()
 	if (WebStartBtn)   WebStartBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStart);
 	if (WebOpenBtn)    WebOpenBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebOpen);
 	if (WebStopBtn)    WebStopBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStop);
+	if (WebExportBtn)  WebExportBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebExport3D);
 	if (TestCircleBtn) TestCircleBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestCircle);
 	if (TestBlockBtn)  TestBlockBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestBlock);
 	if (TestStopBtn)   TestStopBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestStop);
@@ -1053,6 +1057,8 @@ namespace
 	FProcHandle GScenarioGatewayProc;
 	FString GScenarioGatewayError;
 	double GScenarioGatewayErrorAt = 0.0;
+	FString GScenarioWebInfo;       // e.g. the 3D export result, shown for a while
+	double GScenarioWebInfoAt = 0.0;
 	FString GScenarioGatewayUrl; // cached: read from the gateway config on first use / on Start
 
 	void ScenarioWeb_SetError(const FString& Error)
@@ -1177,6 +1183,11 @@ void UScenarioPanelWidget::UpdateWebStatus()
 	{
 		Text = GScenarioGatewayError;
 		Color = FLinearColor(1.f, 0.4f, 0.4f);
+	}
+	else if (!GScenarioWebInfo.IsEmpty() && FPlatformTime::Seconds() - GScenarioWebInfoAt < 12.0)
+	{
+		Text = GScenarioWebInfo;
+		Color = FLinearColor(0.4f, 1.f, 0.4f);
 	}
 	else if (bConnected)
 	{
@@ -1386,4 +1397,21 @@ void UScenarioPanelWidget::UpdateTestStatus()
 		TestBlockBtn->SetIsEnabled(!bRunning);
 	if (TestStopBtn)
 		TestStopBtn->SetIsEnabled(bRunning && GScenarioTestStopAt <= 0.0);
+}
+
+void UScenarioPanelWidget::OnWebExport3D()
+{
+	// terrain heights + model boxes for the web 3D view (Gateway/public/maps/<id>/terrain.*, objects.json)
+	FString Message;
+	const bool bOk = UScenarioTerrainExport::ExportForWeb(this, 1.0f, Message);
+	if (bOk)
+	{
+		GScenarioWebInfo = Message;
+		GScenarioWebInfoAt = FPlatformTime::Seconds();
+	}
+	else
+	{
+		ScenarioWeb_SetError(TEXT("3D export: ") + Message);
+	}
+	UE_LOG(LogTemp, Log, TEXT("Web 3D export: %s"), *Message);
 }

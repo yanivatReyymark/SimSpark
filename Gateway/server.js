@@ -289,6 +289,13 @@ class Gateway {
         const map = JSON.parse(fs.readFileSync(file, 'utf8'));
         map.id = id;
         map.calibrated = false;
+        const terrain = path.join(root, id, 'terrain.json');
+        if (fs.existsSync(terrain)) {
+          try {
+            const t = JSON.parse(fs.readFileSync(terrain, 'utf8'));
+            map.terrain3d = { cols: t.cols, rows: t.rows, spacingM: t.spacingM, objects: t.objects, generatedAt: t.generatedAt };
+          } catch (err) { /* ignore a half-written export */ }
+        }
         const override = path.join(this.config.dataDir, 'maps', `${id}.json`);
         if (fs.existsSync(override)) {
           const saved = JSON.parse(fs.readFileSync(override, 'utf8'));
@@ -581,6 +588,8 @@ function contentType(file) {
       '.svg': 'image/svg+xml',
       '.ico': 'image/x-icon',
       '.jpg': 'image/jpeg',
+      '.bin': 'application/octet-stream',
+      '.txt': 'text/plain; charset=utf-8',
     }[path.extname(file).toLowerCase()] || 'application/octet-stream'
   );
 }

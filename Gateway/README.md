@@ -40,6 +40,23 @@ the server.
 **Closed network:** `make-offline-package.ps1 -NodeInstaller <node-v22-x64.msi>` builds a folder to
 carry over; the full procedure is in `Docs/ClosedNetwork.md` (Hebrew).
 
+## 3D view
+
+The **3D** button on the map (or the V key) switches between the 2D map and a 3D view of the same
+place: the terrain with the orthophoto on it, boxes for the static models (walls, buildings,
+bridges), the live entities and the routes. Each browser has its own camera.
+
+Controls: click the view to capture the mouse (Esc frees it), or hold the right button to look;
+**W A S D** move along the view, **Space/E** up, **C/Q** down, **Shift** x4, wheel changes the
+speed; with the mouse captured, a left click selects the entity under the crosshair; **F** flies
+to the selected entity, **G** follows it. Route editing stays in 2D.
+
+The terrain comes from Unreal: press Play, then **Export 3D** in the panel's Web row. It writes
+`public/maps/<id>/terrain.bin`, `terrain.json` and `objects.json` (heights from the Landscape on a
+1 m grid over the orthophoto, and oriented boxes of the static models with collision). Export
+again after moving models or changing the calibration. three.js (MIT) is in `public/vendor/three`,
+so nothing is fetched from the internet.
+
 ## Roles
 
 | role | may |
