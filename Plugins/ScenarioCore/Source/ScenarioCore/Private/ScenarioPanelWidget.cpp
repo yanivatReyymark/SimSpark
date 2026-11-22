@@ -250,7 +250,19 @@ TSharedRef<SWidget> UScenarioPanelWidget::RebuildWidget()
 		ScenarioUI_AddToRow(WebRow, WebOpenBtn);
 		ScenarioUI_AddToRow(WebRow, WebStopBtn, 10.f);
 		ScenarioUI_AddToRow(WebRow, WebStatusText);
-		AddLine(WebRow, 10.f);
+		AddLine(WebRow, 4.f);
+
+		// fake UUT on the sync bus (Tools/syncbus/sim-participant.js)
+		UHorizontalBox* TestRow = Tree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		TestCircleBtn = ScenarioUI_Button(Tree, TEXT("UUT test: Circle"));
+		TestBlockBtn = ScenarioUI_Button(Tree, TEXT("Block selected"));
+		TestStopBtn = ScenarioUI_Button(Tree, TEXT("Stop"));
+		TestStatusText = ScenarioUI_Text(Tree, TEXT(""), 13, ScenarioUI_Dim);
+		ScenarioUI_AddToRow(TestRow, TestCircleBtn);
+		ScenarioUI_AddToRow(TestRow, TestBlockBtn);
+		ScenarioUI_AddToRow(TestRow, TestStopBtn, 10.f);
+		ScenarioUI_AddToRow(TestRow, TestStatusText);
+		AddLine(TestRow, 10.f);
 
 		ApiStatusText = ScenarioUI_Text(Tree, TEXT("API: -"), 13, ScenarioUI_Dim);
 		AddLine(ApiStatusText, 2.f);
@@ -395,6 +407,9 @@ void UScenarioPanelWidget::NativeConstruct()
 	if (WebStartBtn)   WebStartBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStart);
 	if (WebOpenBtn)    WebOpenBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebOpen);
 	if (WebStopBtn)    WebStopBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWebStop);
+	if (TestCircleBtn) TestCircleBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestCircle);
+	if (TestBlockBtn)  TestBlockBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestBlock);
+	if (TestStopBtn)   TestStopBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnTestStop);
 	if (WaypointApplyBtn)  WaypointApplyBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointApply);
 	if (WaypointDeleteBtn) WaypointDeleteBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointDelete);
 	if (WaypointCloseBtn)  WaypointCloseBtn->OnClicked.AddUniqueDynamic(this, &UScenarioPanelWidget::OnWaypointClose);
@@ -413,6 +428,7 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 
 	Ctrl->UpdateFrame();
 	UpdateWebStatus();
+	UpdateTestStatus();
 	if (ApiStatusText && GetWorld())
 	{
 		FString Status;
@@ -1184,4 +1200,152 @@ void UScenarioPanelWidget::UpdateWebStatus()
 		WebStopBtn->SetIsEnabled(bOwn);
 	if (WebOpenBtn)
 		WebOpenBtn->SetIsEnabled(bConnected);
+}
+
+// ---------------------------------------------------------------------------
+// fake UUT simulator (sync bus tests, Tools/syncbus/README.md)
+
+namespace
+{
+	FProcHandle GScenarioTestProc;
+	void* GScenarioTestOutRead = nullptr;  // child's stdout+stderr, read by us
+	void* GScenarioTestOutWrite = nullptr;
+	void* GScenarioTestInRead = nullptr;   // child's stdin
+	void* GScenarioTestInWrite = nullptr;  // "q" asks it to say EntityRemove and exit
+	FString GScenarioTestLine;             // last line it printed
+	FString GScenarioTestPartial;
+	FString GScenarioTestDescription;
+	double GScenarioTestStopAt = 0.0;      // > 0: stop requested at this time
+
+	bool ScenarioTest_Running()
+	{
+		return GScenarioTestProc.IsValid() && FPlatformProcess::IsProcRunning(GScenarioTestProc);
+	}
+
+	void ScenarioTest_ClosePipes()
+	{
+		FPlatformProcess::ClosePipe(GScenarioTestOutRead, GScenarioTestOutWrite);
+		FPlatformProcess::ClosePipe(GScenarioTestInRead, GScenarioTestInWrite);
+		GScenarioTestOutRead = GScenarioTestOutWrite = GScenarioTestInRead = GScenarioTestInWrite = nullptr;
+	}
+
+	void ScenarioTest_ReadOutput()
+	{
+		if (!GScenarioTestOutRead)
+			return;
+		const FString Chunk = FPlatformProcess::ReadPipe(GScenarioTestOutRead);
+		if (Chunk.IsEmpty())
+			return;
+		GScenarioTestPartial += Chunk;
+		TArray<FString> Lines;
+		GScenarioTestPartial.ParseIntoArrayLines(Lines, /*InCullEmpty=*/true);
+		const bool bEndsWithNewline = GScenarioTestPartial.EndsWith(TEXT("\n"));
+		if (Lines.Num() == 0)
+			return;
+		for (int32 Index = 0; Index < Lines.Num() - (bEndsWithNewline ? 0 : 1); ++Index)
+		{
+			GScenarioTestLine = Lines[Index].TrimStartAndEnd();
+			UE_LOG(LogTemp, Log, TEXT("UUT test: %s"), *GScenarioTestLine);
+		}
+		GScenarioTestPartial = bEndsWithNewline ? FString() : Lines.Last();
+	}
+}
+
+void UScenarioPanelWidget::StartTestParticipant(const FString& ModeArgs, const FString& Description)
+{
+	if (ScenarioTest_Running())
+		return;
+	const FString Script = FPaths::Combine(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()), TEXT("Tools/syncbus/sim-participant.js"));
+	if (!FPaths::FileExists(Script))
+	{
+		GScenarioTestLine = TEXT("Tools/syncbus/sim-participant.js not found");
+		return;
+	}
+
+	ScenarioTest_ClosePipes();
+	FPlatformProcess::CreatePipe(GScenarioTestOutRead, GScenarioTestOutWrite);
+	FPlatformProcess::CreatePipe(GScenarioTestInRead, GScenarioTestInWrite, /*bWritePipeLocal=*/true);
+
+	const FString Args = FString::Printf(TEXT("\"%s\" %s"), *Script, *ModeArgs);
+	uint32 ProcessId = 0;
+	GScenarioTestProc = FPlatformProcess::CreateProc(TEXT("node.exe"), *Args,
+		/*bLaunchDetached=*/false, /*bLaunchHidden=*/true, /*bLaunchReallyHidden=*/true, &ProcessId, 0,
+		*FPaths::GetPath(Script), GScenarioTestOutWrite, GScenarioTestInRead);
+	GScenarioTestPartial.Reset();
+	GScenarioTestStopAt = 0.0;
+	if (!GScenarioTestProc.IsValid())
+	{
+		ScenarioTest_ClosePipes();
+		GScenarioTestLine = TEXT("cannot start node.exe - install Node.js 22 or later");
+		return;
+	}
+	GScenarioTestDescription = Description;
+	GScenarioTestLine = TEXT("starting...");
+	UE_LOG(LogTemp, Log, TEXT("UUT test started (pid %u): node %s"), ProcessId, *Args);
+}
+
+void UScenarioPanelWidget::OnTestCircle()
+{
+	StartTestParticipant(TEXT(""), TEXT("UUT_01 circling near the pit"));
+}
+
+void UScenarioPanelWidget::OnTestBlock()
+{
+	const AScenarioControlActor* Ctrl = Control.Get();
+	const UScenarioEntityComponent* Entity = Ctrl ? Ctrl->GetSelectedEntity() : nullptr;
+	if (!Entity)
+	{
+		GScenarioTestLine = TEXT("select an entity first");
+		return;
+	}
+	const FString Target = Entity->GetResolvedEntityId();
+	StartTestParticipant(FString::Printf(TEXT("--block \"%s\" --ahead 20"), *Target),
+		FString::Printf(TEXT("UUT_01 blocking %s"), *Target));
+}
+
+void UScenarioPanelWidget::OnTestStop()
+{
+	if (!ScenarioTest_Running())
+		return;
+	// polite stop first: the script removes its entity from the bus, then exits
+	if (GScenarioTestInWrite)
+		FPlatformProcess::WritePipe(GScenarioTestInWrite, TEXT("q"));
+	GScenarioTestStopAt = FPlatformTime::Seconds();
+	GScenarioTestLine = TEXT("stopping...");
+}
+
+void UScenarioPanelWidget::UpdateTestStatus()
+{
+	if (!TestStatusText)
+		return;
+
+	ScenarioTest_ReadOutput();
+	const bool bRunning = ScenarioTest_Running();
+	if (bRunning && GScenarioTestStopAt > 0.0 && FPlatformTime::Seconds() - GScenarioTestStopAt > 2.0)
+		FPlatformProcess::TerminateProc(GScenarioTestProc, /*KillTree=*/true); // did not exit by itself
+	if (GScenarioTestProc.IsValid() && !bRunning)
+	{
+		ScenarioTest_ReadOutput();
+		FPlatformProcess::CloseProc(GScenarioTestProc);
+		GScenarioTestProc.Reset();
+		ScenarioTest_ClosePipes();
+		if (GScenarioTestStopAt > 0.0)
+			GScenarioTestLine = TEXT("stopped");
+		else
+			GScenarioTestLine = TEXT("exited: ") + GScenarioTestLine;
+		GScenarioTestStopAt = 0.0;
+	}
+
+	const FString Text = bRunning ? GScenarioTestDescription + TEXT("  |  ") + GScenarioTestLine : GScenarioTestLine;
+	FLinearColor Color = ScenarioUI_Dim;
+	if (bRunning)
+		Color = GScenarioTestLine.StartsWith(TEXT("CONTACT")) ? FLinearColor(1.f, 0.4f, 0.4f) : FLinearColor(0.4f, 1.f, 0.4f);
+	TestStatusText->SetText(FText::FromString(Text));
+	TestStatusText->SetColorAndOpacity(FSlateColor(Color));
+	if (TestCircleBtn)
+		TestCircleBtn->SetIsEnabled(!bRunning);
+	if (TestBlockBtn)
+		TestBlockBtn->SetIsEnabled(!bRunning);
+	if (TestStopBtn)
+		TestStopBtn->SetIsEnabled(bRunning && GScenarioTestStopAt <= 0.0);
 }

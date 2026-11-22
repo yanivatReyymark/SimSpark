@@ -136,6 +136,10 @@ joinBus({
       sentCount = 0; lastReport = now;
     }
   }, 1000 / 60);
-  process.on('SIGINT', async () => { await bus.send({ type: 'EntityRemove', seq: seq++, simTime, source: id, entityId }); process.exit(0); });
+  const quit = async () => { await bus.send({ type: 'EntityRemove', seq: seq++, simTime, source: id, entityId }); process.exit(0); };
+  process.on('SIGINT', quit);
+  // "q" on stdin (the Unreal panel's Stop button, or typed + Enter) - leave the bus cleanly
+  process.stdin.on('data', (d) => { if (/q/i.test(String(d))) quit(); });
+  process.stdin.on('error', () => {});
 });
 

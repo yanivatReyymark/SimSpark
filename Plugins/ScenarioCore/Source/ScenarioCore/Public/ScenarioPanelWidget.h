@@ -75,6 +75,9 @@ protected:
 	UFUNCTION() void OnWebStart();
 	UFUNCTION() void OnWebOpen();
 	UFUNCTION() void OnWebStop();
+	UFUNCTION() void OnTestCircle();
+	UFUNCTION() void OnTestBlock();
+	UFUNCTION() void OnTestStop();
 	UFUNCTION() void OnSaveScenario();
 	UFUNCTION() void OnLoadScenario();
 	UFUNCTION() void OnWaypointApply();
@@ -129,6 +132,14 @@ private:
 	UPROPERTY() TObjectPtr<UButton> WebStopBtn;
 	UPROPERTY() TObjectPtr<UTextBlock> WebStatusText;
 	void UpdateWebStatus();
+
+	// fake UUT simulator (Tools/syncbus/sim-participant.js) for bus / ghost tests
+	UPROPERTY() TObjectPtr<UButton> TestCircleBtn;
+	UPROPERTY() TObjectPtr<UButton> TestBlockBtn;
+	UPROPERTY() TObjectPtr<UButton> TestStopBtn;
+	UPROPERTY() TObjectPtr<UTextBlock> TestStatusText;
+	void StartTestParticipant(const FString& ModeArgs, const FString& Description);
+	void UpdateTestStatus();
 
 	// hover tooltip (follows the mouse over a waypoint)
 	UPROPERTY() TObjectPtr<UBorder> WaypointTip;

@@ -27,4 +27,10 @@ continues.
 The script also prints, once a second, the gap between its body and the nearest foreign body
 (`nearest generator-.../Car_01: 1.05 m`), or `CONTACT` if they overlap — the view from the UUT side.
 
+From Unreal: the panel row **UUT test** runs the same script — *Circle*, or *Block selected*
+(blocks the entity selected in the panel's dropdown) — and *Stop* (sends `q`: the script removes
+its entity from the bus and exits). The status shows the script's last line, e.g.
+`nearest .../Car_01: 1.05 m`, red on CONTACT. Like the web gateway, it keeps running after Play
+stops. Typing `q` + Enter in a console window does the same as Stop.
+
 Other modes: `--at E,N [--heading deg]` parks at a point; default is the circle.
