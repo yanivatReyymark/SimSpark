@@ -23,6 +23,19 @@ const h1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, bidirectional
 const bullet = (t) => para([run(t)], { numbering: { reference: 'bullets', level: 0 } });
 const numbered = (t) => para([run(t)], { numbering: { reference: 'numbers', level: 0 } });
 
+const h2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, bidirectional: true, alignment: AlignmentType.RIGHT, children: [run(t)] });
+function explainer(ex) {
+  if (!ex) return [];
+  const out = [h1(ex.title), para(ex.intro)];
+  for (const sec of ex.sections) {
+    out.push(h2(sec.title));
+    for (const p of sec.paras || []) out.push(para(p));
+    for (const b of sec.bullets || []) out.push(bullet(b));
+    if (sec.table) out.push(table(sec.table.headers, sec.table.rows, sec.table.widths), para(''));
+  }
+  return out;
+}
+
 const border = { style: BorderStyle.SINGLE, size: 4, color: 'BFBFBF' };
 const borders = { top: border, bottom: border, left: border, right: border };
 
@@ -76,23 +89,24 @@ const children = [
   h1('3. החלטות ארכיטקטורה'),
   table(['החלטה', 'פירוט ונימוק'], data.decisions, [2600, CONTENT_W - 2600]),
 
-  h1('4. סביבת הפיתוח'),
+  ...explainer(data.explainer),
+  h1('5. סביבת הפיתוח'),
   table(['רכיב', 'ערך'], data.env, [2200, CONTENT_W - 2200]),
 
-  h1('5. שלבים ומעקב מימוש (שלב 1 של המחולל)'),
+  h1('6. שלבים ומעקב מימוש'),
   table(['#', 'שלב', 'תוצר', 'קריטריון קבלה', 'סטטוס', 'תאריך'], data.stages,
     [450, 1450, 2850, 2138, 1500, 1250],
     { fillFor: (r, i) => (i === 4 ? STATUS_FILL[r[4]] : null) }),
   spacer(),
   para([run('מחוץ לשלב 1: כמה ישויות, תקשורת ממשית בין התוכנות, הקלטה, אורקסטרטור ו-Simulink. ההחלטות בפרק 3 משאירות להם מקום.', { size: 18, italics: true, color: '555555' })]),
 
-  h1('6. המשך הדרך (אחרי שלב 1)'),
+  h1('7. המשך הדרך'),
   ...data.roadmap.map((t) => para([run(t)], { numbering: { reference: 'roadmap', level: 0 } })),
 
-  h1('7. נושאים פתוחים וסיכונים'),
+  h1('8. נושאים פתוחים וסיכונים'),
   table(['נושא', 'פירוט', 'מצב'], data.issues, [2200, CONTENT_W - 2200 - 1500, 1500]),
 
-  h1('8. יומן ביצוע'),
+  h1('9. יומן ביצוע'),
   table(['תאריך', 'פעולה'], data.log, [1300, CONTENT_W - 1300]),
 ];
 
@@ -103,6 +117,7 @@ const doc = new Document({
     paragraphStyles: [
       { id: 'Title', name: 'Title', basedOn: 'Normal', next: 'Normal', run: { font: FONT, size: 40, bold: true, color: ACCENT }, paragraph: { spacing: { before: 0, after: 60 }, keepNext: true } },
       { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: FONT, size: 28, bold: true, color: ACCENT }, paragraph: { spacing: { before: 300, after: 120 }, keepNext: true, outlineLevel: 0 } },
+      { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: FONT, size: 24, bold: true, color: ACCENT }, paragraph: { spacing: { before: 220, after: 80 }, keepNext: true, outlineLevel: 1 } },
     ],
   },
   numbering: {
