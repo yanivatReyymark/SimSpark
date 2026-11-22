@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
@@ -219,8 +220,13 @@ bool UScenarioTerrainExport::ExportForWeb(const UObject* WorldContextObject, flo
 		Bytes.Append(reinterpret_cast<const uint8*>(Heights.GetData()), Heights.Num() * sizeof(float)); // little-endian on Windows/x64
 		FFileHelper::SaveArrayToFile(Bytes, *FPaths::Combine(Dir, TEXT("terrain.bin")));
 
-		// static models with collision as oriented boxes
+		// static models with collision: real triangles (lowest LOD) when the mesh data is readable,
+		// else an oriented box
 		TArray<TSharedPtr<FJsonValue>> Objects;
+		TArray<float> GeoVerts;   // E, N, altitude per vertex
+		TArray<uint32> GeoIndices;
+		constexpr int32 MaxTrianglesPerMesh = 60000;
+		constexpr int32 MaxTrianglesTotal = 2000000;
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			AActor* Actor = *It;
@@ -279,6 +285,55 @@ bool UScenarioTerrainExport::ExportForWeb(const UObject* WorldContextObject, flo
 				O->SetNumberField(TEXT("w"), FMath::RoundToDouble(W * 100.0) / 100.0);
 				O->SetNumberField(TEXT("h"), FMath::RoundToDouble(H * 100.0) / 100.0);
 				O->SetNumberField(TEXT("heading"), FMath::RoundToDouble(Heading * 10.0) / 10.0);
+				// geometry
+				if (GeoIndices.Num() / 3 < MaxTrianglesTotal)
+				{
+					const FStaticMeshRenderData* RenderData = Comp->GetStaticMesh()->GetRenderData();
+					const int32 NumLods = RenderData ? RenderData->LODResources.Num() : 0;
+					int32 Lod = NumLods - 1; // lowest detail first; go finer while it stays small
+					while (Lod > 0 && RenderData->LODResources[Lod - 1].GetNumTriangles() <= 4000)
+						--Lod;
+					if (Lod >= 0)
+					{
+						const FStaticMeshLODResources& Res = RenderData->LODResources[Lod];
+						const FPositionVertexBuffer& Positions = Res.VertexBuffers.PositionVertexBuffer;
+						TArray<uint32> Indices;
+						if (Res.GetNumTriangles() <= MaxTrianglesPerMesh && Positions.GetNumVertices() > 0 && const_cast<FPositionVertexBuffer&>(Positions).GetVertexData())
+							Res.IndexBuffer.GetCopy(Indices);
+						if (Indices.Num() >= 3)
+						{
+							const int32 Base = GeoVerts.Num() / 3;
+							const int32 FirstIndex = GeoIndices.Num();
+							const int32 NumVerts = Positions.GetNumVertices();
+							bool bOk = true;
+							for (int32 V = 0; V < NumVerts && bOk; ++V)
+							{
+								const FVector P = T.TransformPosition(FVector(Positions.VertexPosition(V)));
+								double VLat, VLon, VAlt, VE, VN;
+								bOk = URealscapeGeoLibrary::WorldToGeo(World, P, VLat, VLon, VAlt);
+								Frame.ToEN(VLat, VLon, VE, VN);
+								GeoVerts.Add(static_cast<float>(VE));
+								GeoVerts.Add(static_cast<float>(VN));
+								GeoVerts.Add(static_cast<float>(VAlt));
+							}
+							if (bOk)
+							{
+								for (const uint32 Index : Indices)
+									GeoIndices.Add(static_cast<uint32>(Base) + Index);
+								TArray<TSharedPtr<FJsonValue>> Range;
+								Range.Add(MakeShared<FJsonValueNumber>(Base));
+								Range.Add(MakeShared<FJsonValueNumber>(NumVerts));
+								Range.Add(MakeShared<FJsonValueNumber>(FirstIndex));
+								Range.Add(MakeShared<FJsonValueNumber>(Indices.Num()));
+								O->SetArrayField(TEXT("geo"), Range);
+							}
+							else
+							{
+								GeoVerts.SetNum(Base * 3);
+							}
+						}
+					}
+				}
 				Objects.Add(MakeShared<FJsonValueObject>(O));
 			}
 		}
@@ -302,15 +357,26 @@ bool UScenarioTerrainExport::ExportForWeb(const UObject* WorldContextObject, flo
 		FJsonSerializer::Serialize(Info.ToSharedRef(), TJsonWriterFactory<>::Create(&InfoText));
 		FFileHelper::SaveStringToFile(InfoText, *FPaths::Combine(Dir, TEXT("terrain.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 
+		// models.bin: float32 E,N,alt per vertex, then uint32 indices
+		{
+			TArray<uint8> ModelBytes;
+			ModelBytes.Append(reinterpret_cast<const uint8*>(GeoVerts.GetData()), GeoVerts.Num() * sizeof(float));
+			ModelBytes.Append(reinterpret_cast<const uint8*>(GeoIndices.GetData()), GeoIndices.Num() * sizeof(uint32));
+			FFileHelper::SaveArrayToFile(ModelBytes, *FPaths::Combine(Dir, TEXT("models.bin")));
+		}
+
 		TSharedPtr<FJsonObject> ObjRoot = MakeShared<FJsonObject>();
 		ObjRoot->SetStringField(TEXT("generatedAt"), Now);
+		ObjRoot->SetNumberField(TEXT("vertexCount"), GeoVerts.Num() / 3);
+		ObjRoot->SetNumberField(TEXT("indexCount"), GeoIndices.Num());
+		ObjRoot->SetStringField(TEXT("models"), TEXT("models.bin: float32 E,N,alt x vertexCount, then uint32 indices x indexCount; objects[].geo = [firstVertex, vertexCount, firstIndex, indexCount]"));
 		ObjRoot->SetArrayField(TEXT("objects"), Objects);
 		FString ObjText;
 		FJsonSerializer::Serialize(ObjRoot.ToSharedRef(), TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ObjText));
 		FFileHelper::SaveStringToFile(ObjText, *FPaths::Combine(Dir, TEXT("objects.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 
 		++Exported;
-		Summary += FString::Printf(TEXT("%s: %dx%d @ %.2f m, alt %.0f-%.0f, %d objects  "), *Id, Cols, Rows, Spacing, MinAlt, MaxAlt, Objects.Num());
+		Summary += FString::Printf(TEXT("%s: %dx%d @ %.2f m, alt %.0f-%.0f, %d objects, %dk triangles  "), *Id, Cols, Rows, Spacing, MinAlt, MaxAlt, Objects.Num(), GeoIndices.Num() / 3000);
 		UE_LOG(LogScenarioWebExport, Log, TEXT("Web 3D export %s: %d x %d at %.2f m, E %.0f..%.0f N %.0f..%.0f, alt %.1f..%.1f, %d holes, %d objects"),
 			*Id, Cols, Rows, Spacing, MinE, MaxE, MinN, MaxN, MinAlt, MaxAlt, Holes, Objects.Num());
 	}

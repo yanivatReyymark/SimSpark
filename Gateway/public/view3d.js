@@ -130,7 +130,15 @@ export class View3D {
     }
     try {
       const objs = await (await fetch(`/maps/${map.id}/objects.json`, { cache: "no-cache" })).json();
-      this._buildObjects(objs.objects || []);
+      let models = null;
+      if (objs.vertexCount > 0) {
+        try {
+          const buf = await (await fetch(`/maps/${map.id}/models.bin`, { cache: "no-cache" })).arrayBuffer();
+          if (buf.byteLength === objs.vertexCount * 12 + objs.indexCount * 4)
+            models = { verts: new Float32Array(buf, 0, objs.vertexCount * 3), indices: new Uint32Array(buf, objs.vertexCount * 12, objs.indexCount) };
+        } catch (err) { console.log("[3d] no models.bin", err); }
+      }
+      this._buildObjects(objs.objects || [], models);
     } catch (err) { console.log("[3d] no objects.json", err); }
     this.routesDirty = true;
   }
@@ -270,17 +278,40 @@ export class View3D {
     }
   }
 
-  _buildObjects(list) {
-    const mats = {};
+  /** Static models: their real triangles (models.bin) merged by kind, or a box when there are none. */
+  _buildObjects(list, models) {
+    const byKind = {}; // kind -> { pos: [], idx: [] }
+    const boxMats = {};
     for (const o of list) {
-      const style = KIND_STYLE[o.kind] === undefined ? KIND_STYLE.object : KIND_STYLE[o.kind];
-      if (!style) continue;
-      const mat = mats[o.kind] || (mats[o.kind] = new THREE.MeshLambertMaterial({ color: style.color, transparent: style.opacity < 1, opacity: style.opacity, depthWrite: style.opacity > 0.5 }));
+      const kind = KIND_STYLE[o.kind] === undefined ? "object" : o.kind;
+      if (models && o.geo) {
+        const [v0, vc, i0, ic] = o.geo;
+        const k = byKind[kind] || (byKind[kind] = { pos: [], idx: [], count: 0 });
+        const base = k.count;
+        for (let v = v0; v < v0 + vc; v++) {
+          const e = models.verts[v * 3], n = models.verts[v * 3 + 1], alt = models.verts[v * 3 + 2];
+          k.pos.push(e, alt - this.baseAlt, -n);
+        }
+        for (let i = i0; i < i0 + ic; i++) k.idx.push(models.indices[i] - v0 + base);
+        k.count += vc;
+        continue;
+      }
+      const style = KIND_STYLE[kind] || KIND_STYLE.object;
+      const mat = boxMats[kind] || (boxMats[kind] = new THREE.MeshLambertMaterial({ color: style.color, transparent: true, opacity: Math.min(style.opacity, 0.5), depthWrite: false }));
       const box = new THREE.Mesh(new THREE.BoxGeometry(o.l, o.h, o.w), mat);
       box.position.set(o.e, o.alt - this.baseAlt + o.h / 2, -o.n);
-      box.rotation.y = -(o.heading - 90) * DEG; // compass heading of the length axis -> +x rotated
-      box.userData = { kind: "object", name: o.name };
+      box.rotation.y = -(o.heading - 90) * DEG;
       this.groups.objects.add(box);
+    }
+    const colors = { wall: 0xc9c3b5, building: 0xd2c2a2, bridge: 0xa7a7a2, road: 0x5d5f63, object: 0xb9b6ae };
+    for (const [kind, k] of Object.entries(byKind)) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(k.pos, 3));
+      geo.setIndex(k.count > 65535 ? new THREE.Uint32BufferAttribute(k.idx, 1) : new THREE.Uint16BufferAttribute(k.idx, 1));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: colors[kind] || colors.object, side: THREE.DoubleSide, polygonOffset: kind === "road", polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      mesh.userData = { kind };
+      this.groups.objects.add(mesh);
     }
   }
 

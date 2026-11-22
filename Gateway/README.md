@@ -52,8 +52,9 @@ speed; with the mouse captured, a left click selects the entity under the crossh
 to the selected entity, **G** follows it. Route editing stays in 2D.
 
 The terrain comes from Unreal: press Play, then **Export 3D** in the panel's Web row. It writes
-`public/maps/<id>/terrain.bin`, `terrain.json` and `objects.json` (heights from the Landscape on a
-1 m grid over the orthophoto, and oriented boxes of the static models with collision). Export
+`public/maps/<id>/terrain.bin`, `terrain.json`, `objects.json` and `models.bin`: heights from the
+Landscape on a 1 m grid over the orthophoto, and the static models with collision as their real
+triangles (lowest LOD; a translucent box only when the mesh data cannot be read). Export
 again after moving models or changing the calibration. three.js (MIT) is in `public/vendor/three`,
 so nothing is fetched from the internet.
 
