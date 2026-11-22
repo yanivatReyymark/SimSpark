@@ -98,7 +98,7 @@ async function run(tls) {
     assert.equal(anon.status, 302, 'anonymous / redirects to login');
     const page = await fetch(base + '/', { headers: { Cookie: alice.cookie } });
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /SIMSPARK/);
+    assert.match(await page.text(), /SimSpark/);
 
     // -- websocket auth
     assert.equal(await openSocket(base, ''), null, 'no cookie: refused');
