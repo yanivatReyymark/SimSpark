@@ -1,0 +1,15 @@
+{
+	"version": 1,
+	"cols": 584,
+	"rows": 455,
+	"spacingM": 1,
+	"west": -187.93136614343786,
+	"north": 255.44201947144538,
+	"minAlt": 117.34236145019531,
+	"maxAlt": 165.80427551269531,
+	"holes": 64314,
+	"objects": 221,
+	"format": "terrain.bin: float32 LE altitude (m), rows north->south, cols west->east",
+	"generatedAt": "2026-11-22T21:12:31.825Z",
+	"level": "UEDPIE_0_GivatNili_Scenario"
+}
