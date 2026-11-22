@@ -24,6 +24,11 @@ closed network.
    `node server.js adduser <name> admin`
 5. Start it: `start-gateway.cmd` (or `node server.js`), then open `https://<server>:8443`.
 
+**From Unreal (same PC):** the scenario panel has a row *Web: Start / Open in browser / Stop*.
+Start runs `node server.js` hidden in this folder (output in `data\gateway.log`); the status turns
+green with the URL once the gateway is connected to the generator. Stop only stops a gateway
+started from the panel. It keeps running after Play stops.
+
 Allow TCP 8443 in Windows Firewall on the server. Allow TCP 7780 on the generator PC only from
 the server.
 
