@@ -166,6 +166,8 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 
 ## 4. Sync Bus (שלב 4)
 
+הגדרת הבתים המדויקת: `Docs/SyncBus.md`. מימוש: `UScenarioSyncSubsystem` (Unreal) ו-`Tools/syncbus` (Node).
+
 ### 4.1 תעבורה
 
 - UDP multicast ברשת המקומית: קבוצה `239.192.77.1`, פורט `7781` (ניתן להגדרה). TTL = 1, לא יוצא מהרשת.

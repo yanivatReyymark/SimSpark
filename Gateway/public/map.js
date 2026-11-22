@@ -388,14 +388,15 @@
         ctx.lineTo(-5, 0);
         ctx.lineTo(-9, -8);
         ctx.closePath();
-        ctx.fillStyle = sel ? "#ffab00" : "#4a8cff";
+        // own entities orange (selected) / blue; entities of other simulators (sync bus) purple
+        ctx.fillStyle = sel ? "#ffab00" : ent.foreign ? (ent.stale ? "#7a6a88" : "#c03cff") : "#4a8cff";
         ctx.fill();
         ctx.lineWidth = blocked ? 3 : 1.5;
         ctx.strokeStyle = blocked ? "#ff4040" : "#000";
         ctx.stroke();
         ctx.restore();
 
-        const label = `${ent.entityId}${ent.speedMps > 0.05 ? "  " + ent.speedMps.toFixed(1) + " m/s" : ""}`;
+        const label = `${ent.entityId}${ent.foreign ? " [" + ent.ownerId + "]" : ""}${ent.speedMps > 0.05 ? "  " + ent.speedMps.toFixed(1) + " m/s" : ""}`;
         ctx.font = "12px system-ui, sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";

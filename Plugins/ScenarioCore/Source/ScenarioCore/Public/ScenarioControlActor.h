@@ -110,6 +110,8 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> TargetMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> PathMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HoverMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ForeignMaterial;
+	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	int32 MarkersUsed = 0;
 	bool bLoggedDraw = false;
 

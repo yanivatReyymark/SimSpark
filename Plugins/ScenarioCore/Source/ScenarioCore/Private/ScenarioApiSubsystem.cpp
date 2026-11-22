@@ -17,6 +17,7 @@
 #include "ScenarioControlActor.h"
 #include "ScenarioEntityComponent.h"
 #include "ScenarioFileLibrary.h"
+#include "ScenarioSyncSubsystem.h"
 #include "ScenarioWebSocketServer.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -619,6 +620,44 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeStateBody(bool bAdvanceSeq)
 	{
 		for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
 			Entities.Add(MakeShared<FJsonValueObject>(MakeEntityJson(Entity, bAdvanceSeq)));
+	}
+	// entities of other participants on the sync bus (dead-reckoned to now)
+	if (const UScenarioSyncSubsystem* Sync = GetWorld() ? GetWorld()->GetSubsystem<UScenarioSyncSubsystem>() : nullptr)
+	{
+		for (const FScenarioForeignEntity& F : Sync->GetForeignEntities())
+		{
+			double Lat = F.Lat, Lon = F.Lon, Alt = F.Alt;
+			Sync->GetForeignGeo(F, Lat, Lon, Alt);
+			TSharedPtr<FJsonObject> Json = MakeShared<FJsonObject>();
+			Json->SetStringField(TEXT("entityId"), F.EntityId);
+			Json->SetStringField(TEXT("entityType"), F.EntityType);
+			Json->SetStringField(TEXT("ownerId"), F.OwnerId);
+			Json->SetBoolField(TEXT("foreign"), true);
+			Json->SetNumberField(TEXT("seq"), static_cast<double>(F.EntitySeq));
+			Json->SetNumberField(TEXT("simTime"), F.SimTime);
+			Json->SetBoolField(TEXT("geoValid"), true);
+			Json->SetBoolField(TEXT("stale"), F.bStale);
+			Json->SetNumberField(TEXT("lat"), Lat);
+			Json->SetNumberField(TEXT("lon"), Lon);
+			Json->SetNumberField(TEXT("alt"), Alt);
+			Json->SetNumberField(TEXT("headingDeg"), F.HeadingDeg);
+			Json->SetNumberField(TEXT("speedMps"), F.SpeedMps);
+			TArray<TSharedPtr<FJsonValue>> Velocity;
+			Velocity.Add(ScenarioApi_Number(F.VelEnu.X));
+			Velocity.Add(ScenarioApi_Number(F.VelEnu.Y));
+			Velocity.Add(ScenarioApi_Number(F.VelEnu.Z));
+			Json->SetArrayField(TEXT("velEnu"), Velocity);
+			TSharedPtr<FJsonObject> Route = MakeShared<FJsonObject>();
+			Route->SetNumberField(TEXT("index"), 0);
+			Route->SetNumberField(TEXT("count"), 0);
+			Route->SetBoolField(TEXT("complete"), false);
+			Json->SetObjectField(TEXT("route"), Route);
+			TSharedPtr<FJsonObject> Motion = MakeShared<FJsonObject>();
+			Motion->SetBoolField(TEXT("blocked"), F.bBlocked);
+			Motion->SetStringField(TEXT("pathStatus"), FString::Printf(TEXT("%s%s"), *F.OwnerId, F.bStale ? TEXT(" (stale)") : TEXT("")));
+			Json->SetObjectField(TEXT("motion"), Motion);
+			Entities.Add(MakeShared<FJsonValueObject>(Json));
+		}
 	}
 	Body->SetArrayField(TEXT("entities"), Entities);
 	return Body;

@@ -20,6 +20,7 @@
 #include "ScenarioEntityComponent.h"
 #include "ScenarioFileLibrary.h"
 #include "ScenarioApiSubsystem.h"
+#include "ScenarioSyncSubsystem.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Misc/DefaultValueHelper.h"
 #include "RealscapeGeoLibrary.h"
@@ -391,8 +392,12 @@ void UScenarioPanelWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	Ctrl->UpdateFrame();
 	if (ApiStatusText && GetWorld())
 	{
+		FString Status;
 		if (const UScenarioApiSubsystem* Api = GetWorld()->GetSubsystem<UScenarioApiSubsystem>())
-			ApiStatusText->SetText(FText::FromString(Api->GetStatusText()));
+			Status = Api->GetStatusText();
+		if (const UScenarioSyncSubsystem* Sync = GetWorld()->GetSubsystem<UScenarioSyncSubsystem>())
+			Status += TEXT("\n") + Sync->GetStatusText();
+		ApiStatusText->SetText(FText::FromString(Status));
 	}
 	UpdateWaypointOverlays();
 	UpdateRouteTable();

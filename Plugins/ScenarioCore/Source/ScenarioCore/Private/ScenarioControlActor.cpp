@@ -16,6 +16,7 @@
 #include "ScenarioClockSubsystem.h"
 #include "ScenarioEntityComponent.h"
 #include "ScenarioPanelWidget.h"
+#include "ScenarioSyncSubsystem.h"
 
 AScenarioControlActor::AScenarioControlActor()
 {
@@ -314,6 +315,7 @@ void AScenarioControlActor::InitMarkerAssets()
 {
 	SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	CylinderMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	if (Base)
@@ -329,6 +331,7 @@ void AScenarioControlActor::InitMarkerAssets()
 		TargetMaterial = MakeMat(FLinearColor(0.f, 1.f, 0.2f));
 		PathMaterial = MakeMat(FLinearColor(0.f, 0.85f, 1.f));
 		HoverMaterial = MakeMat(FLinearColor(1.f, 1.f, 1.f));
+		ForeignMaterial = MakeMat(FLinearColor(0.75f, 0.2f, 1.f));
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("ScenarioControlActor: marker assets sphere=%d cylinder=%d material=%d"),
@@ -445,6 +448,19 @@ void AScenarioControlActor::DrawRoutes()
 		{
 			bLoggedDraw = true;
 			UE_LOG(LogTemp, Log, TEXT("ScenarioControlActor: drawing routes, %d waypoint(s), %d marker(s)"), PointCount, MarkersUsed);
+		}
+	}
+
+	// entities of other simulators (sync bus): a box the size of a car, at the dead-reckoned position
+	if (const UScenarioSyncSubsystem* Sync = GetWorld()->GetSubsystem<UScenarioSyncSubsystem>())
+	{
+		for (const FScenarioForeignEntity& F : Sync->GetForeignEntities())
+		{
+			FVector World;
+			if (!Sync->GetForeignWorldLocation(F, World))
+				continue;
+			const FRotator Rotation(0.f, F.HeadingDeg - 90.f, 0.f); // compass -> UE yaw
+			PlaceMarker(CubeMesh, F.bStale ? OtherRouteMaterial.Get() : ForeignMaterial.Get(), World + FVector(0.0, 0.0, 80.0), Rotation, FVector(4.5, 1.9, 1.5));
 		}
 	}
 
