@@ -3,13 +3,15 @@
 Writes GIS georeference sidecar files for an orthophoto, from the map's georeference
 (the one in public/maps/<id>/map.json, or the saved calibration in data/maps/<id>.json).
 
-    python tools/write-worldfiles.py <map-id> <image.png> [<image2.png> ...]
+    python tools/write-worldfiles.py [--geotiff] <map-id> <image.png> [<image2.png> ...]
 
 For every image (full resolution or a scaled-down copy of the same photo) it writes, next to it:
     <name>.pgw       world file (6 lines, pixel centre of the top-left pixel, with rotation)
     <name>.prj       coordinate system (ESRI WKT)
     <name>.png.aux.xml  GDAL / QGIS side file (coordinate system + geotransform)
 in Israel TM Grid (EPSG:2039). QGIS, ArcGIS and GDAL open the PNG in place.
+With --geotiff it also writes <name>.tif: the same image as a georeferenced GeoTIFF
+(RGB + alpha, deflate, 512 px tiles, overviews for large images; needs rasterio).
 
 Needs Python 3 with Pillow and pyproj (pip install pillow pyproj).
 Re-run after a new map calibration.
@@ -74,17 +76,42 @@ def solve_affine(samples):
     return out
 
 
+def write_geotiff(src, dst, gt, source):
+    import numpy as np
+    import rasterio
+    from rasterio.enums import ColorInterp, Resampling
+    from rasterio.transform import Affine
+
+    A, B, C, D, E, F = gt
+    pixels = np.array(Image.open(src).convert("RGBA"))
+    height, width = pixels.shape[:2]
+    with rasterio.open(dst, "w", driver="GTiff", width=width, height=height, count=4, dtype="uint8",
+                       crs=f"EPSG:{TARGET_EPSG}", transform=Affine(A, B, C, D, E, F), tiled=True,
+                       blockxsize=512, blockysize=512, compress="deflate", predictor=2,
+                       photometric="RGB", alpha="YES", BIGTIFF="IF_SAFER") as out:
+        for band in range(4):
+            out.write(pixels[..., band], band + 1)
+        out.colorinterp = [ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha]
+        out.update_tags(SOURCE=os.path.basename(src), GEOREFERENCE=f"SimSpark map georeference ({source})")
+    if max(width, height) > 2000:
+        with rasterio.open(dst, "r+") as out:
+            out.build_overviews([2, 4, 8, 16], Resampling.average)
+
+
 def main():
-    if len(sys.argv) < 3:
+    args = sys.argv[1:]
+    geotiff = "--geotiff" in args
+    args = [a_ for a_ in args if a_ != "--geotiff"]
+    if len(args) < 2:
         print(__doc__)
         sys.exit(1)
-    meta, source = load_georef(sys.argv[1])
+    meta, source = load_georef(args[0])
     a, b, c, d, e, f = meta["affine"]
     to_target = Transformer.from_crs("EPSG:4326", f"EPSG:{TARGET_EPSG}", always_xy=True)
     wkt_esri = CRS.from_epsg(TARGET_EPSG).to_wkt(version="WKT1_ESRI")
     wkt_gdal = CRS.from_epsg(TARGET_EPSG).to_wkt(version="WKT1_GDAL")
 
-    for path in sys.argv[2:]:
+    for path in args[1:]:
         width, height = Image.open(path).size
         sx, sy = meta["width"] / width, meta["height"] / height  # this image's pixel -> full-res pixel
 
@@ -123,6 +150,8 @@ def main():
         size = math.hypot(A, D)
         rot = math.degrees(math.atan2(D, A))
         corners = [(0, 0), (width, 0), (width, height), (0, height)]
+        if geotiff:
+            write_geotiff(path, base + ".tif", (A, B, C, D, E, F), source)
         print(f"{os.path.basename(path)}: {width}x{height}, {size * 100:.2f} cm/px, rotation {rot:.2f} deg, fit residual {resid * 1000:.1f} mm ({source})")
         for px, py in corners:
             print(f"   corner ({px},{py}) -> ITM {A * px + B * py + C:.2f}, {D * px + E * py + F:.2f}")

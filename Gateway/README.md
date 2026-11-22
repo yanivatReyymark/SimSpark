@@ -79,7 +79,7 @@ hover = coordinates. Map imagery is only served to logged-in users.
 
 To give the source orthophoto itself GIS georeferencing (Israel TM Grid, EPSG:2039; world
 file + .prj + .aux.xml next to the PNG, opened in place by QGIS / ArcGIS / GDAL), run after any
-calibration: `python tools/write-worldfiles.py givatnili <ortho.png> [...]` (needs pyproj).
+calibration: `python tools/write-worldfiles.py [--geotiff] givatnili <ortho.png> [...]` (needs pyproj; `--geotiff` also writes a GeoTIFF and needs rasterio).
 
 ## Files
 
