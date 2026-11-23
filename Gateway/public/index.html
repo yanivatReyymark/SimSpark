@@ -30,6 +30,10 @@
   <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-float" viewBox="0 0 24 24"><path d="M8 4h12v12H8zM4 8v12h12" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-dock" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15M15 6v15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-display" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM9 20h6M12 16v4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4"/></symbol>
   <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 </svg>
 
@@ -71,99 +75,112 @@
   <div id="calibHint" class="map-hint" hidden></div>
   <div class="map-status glass"><span id="cursor" class="dim">-</span></div>
 
-  <!-- interim workspace panel: the existing tools, grouped by workspace (step 5.1) -->
-  <section id="wsPanel" data-panel="workspace" data-icon="#i-scenario" data-title-key="ws.scenario">
-    <div class="panel-body" id="wsBody">
+  <!-- ===== panels (panels.js): data-ws = workspaces where the panel is shown ===== -->
 
-      <section data-ws="run">
-        <h2 data-i18n="sec.clock">Clock</h2>
-        <div class="row"><span id="clock" class="dim">-</span></div>
-        <div class="row">
-          <button class="op" data-cmd="clock.play" data-i18n="clock.play">Play</button>
-          <button class="op" data-cmd="clock.pause" data-i18n="clock.pause">Pause</button>
-          <button class="op" data-cmd="clock.stop" data-i18n="clock.stop">Stop / Reset</button>
-          <button class="op" id="slower">/ 2</button><button class="op" id="faster">x 2</button>
-        </div>
-      </section>
+  <section id="entitiesPanel" data-panel="entities" data-icon="#i-entities" data-title-key="sec.entities" data-ws="scenario entities run">
+    <div class="panel-body">
+      <table id="entities"><thead><tr><th data-i18n="col.id">id</th><th data-i18n="col.speed">speed</th><th data-i18n="col.wp">wp</th><th data-i18n="col.status">status</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
 
+  <section id="selectedPanel" data-panel="selected" data-icon="#i-target" data-title-key="sec.selectedEntity" data-ws="scenario entities run">
+    <div class="panel-body">
+      <div class="row">
+        <select id="entitySel"></select>
+        <button id="nextEntity" data-i18n="sel.next" data-i18n-title="sel.nextTip" title="Next entity">Next</button>
+        <button id="focusMap" data-i18n="sel.show" data-i18n-title="sel.showTip" title="Center the map on it">Show</button>
+        <button id="focus" data-i18n="sel.camera" data-i18n-title="sel.cameraTip" title="Move the generator's camera to it">Camera</button>
+      </div>
+      <div id="selInfo" class="info-grid"></div>
+      <h3 data-i18n="sec.motion">Motion</h3>
+      <div class="row">
+        <span class="dim" data-i18n="sel.cruise">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
+        <button class="op" id="setCruise" data-i18n="sel.set">Set</button>
+      </div>
+      <div class="row">
+        <label class="chk"><input class="op" type="checkbox" id="pathPlanning"> NavMesh</label>
+        <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> <span data-i18n="sel.obstacles">Obstacles</span></label>
+        <label class="chk"><input class="op" type="checkbox" id="loopRoute"> <span data-i18n="sel.loop">Loop</span></label>
+      </div>
+      <h3 data-i18n="sec.route">Route</h3>
+      <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row"><button class="op" id="clearRoute" data-i18n="sel.clearRoute">Clear route</button><span class="dim" data-i18n="sel.addHint">Add points on the map</span></div>
+    </div>
+  </section>
 
-      <section data-ws="entities">
-        <h2><span data-i18n="sec.selected">Selected</span>: <select id="entitySel"></select> <button id="focusMap" data-i18n="sel.show" data-i18n-title="sel.showTip" title="Center the map on it">Show</button> <button id="focus" data-i18n="sel.camera" data-i18n-title="sel.cameraTip" title="Move the generator's camera to it">Camera</button></h2>
-        <div class="row">
-          <span class="dim" data-i18n="sel.cruise">cruise m/s</span><input id="cruise" class="short op" type="number" step="1" min="0">
-          <button class="op" id="setCruise" data-i18n="sel.set">Set</button>
-        </div>
-        <div class="row">
-          <label class="chk"><input class="op" type="checkbox" id="pathPlanning"> NavMesh</label>
-          <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> <span data-i18n="sel.obstacles">Obstacles</span></label>
-          <label class="chk"><input class="op" type="checkbox" id="loopRoute"> <span data-i18n="sel.loop">Loop</span></label>
-        </div>
-        <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
-        <div class="row"><button class="op" id="clearRoute" data-i18n="sel.clearRoute">Clear route</button><span class="dim" data-i18n="sel.addHint">Add points on the map</span></div>
-      </section>
+  <section id="minimapPanel" data-panel="minimap" data-icon="#i-map" data-title-key="sec.minimap" data-ws="scenario entities plans run analysis">
+    <div class="panel-body minimap-body"><div id="miniHost" class="mini-host"></div></div>
+  </section>
 
-      <section data-ws="scenario">
-        <h2 data-i18n="sec.files">Scenario files</h2>
-        <div class="row">
-          <select id="files"></select><button id="refresh" data-i18n="files.refresh">Refresh</button><button class="op" id="load" data-i18n="files.load">Load</button>
-        </div>
-        <div class="row"><input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save" data-i18n="files.save">Save</button></div>
-      </section>
+  <section id="eventsPanel" data-panel="events" data-icon="#i-log" data-title-key="sec.events" data-ws="scenario entities run analysis">
+    <div class="panel-body">
+      <div class="row ev-filters">
+        <select id="evType">
+          <option value="" data-i18n="ev.all">All</option>
+          <option value="move" data-i18n="ev.move">Movement</option>
+          <option value="block" data-i18n="ev.block">Blocking</option>
+          <option value="clock" data-i18n="ev.clock">Clock</option>
+        </select>
+        <input id="evText" size="10" data-i18n-ph="ev.search" placeholder="search">
+        <label class="chk"><input type="checkbox" id="evSelOnly"> <span data-i18n="ev.selOnly">selected only</span></label>
+        <button id="evClear" data-i18n="ev.clear">Clear</button>
+      </div>
+      <table id="events" class="events"><thead><tr><th data-i18n="ev.time">time</th><th data-i18n="ev.entity">entity</th><th data-i18n="ev.type">event</th><th data-i18n="ev.details">details</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
 
-      <section data-ws="plans" class="future">
-        <h2 data-i18n="ws.plans">Plans</h2>
-        <p class="dim" data-i18n="future.plans">Editing plans for entities and groups - planned, not available yet.</p>
-      </section>
+  <section id="scenarioPanel" data-panel="scenario" data-icon="#i-file" data-title-key="sec.files" data-ws="scenario">
+    <div class="panel-body">
+      <div class="row">
+        <select id="files"></select><button id="refresh" data-i18n="files.refresh">Refresh</button><button class="op" id="load" data-i18n="files.load">Load</button>
+      </div>
+      <div class="row"><input class="op" id="saveName" placeholder="name" size="16" value="scenario_01"><button class="op" id="save" data-i18n="files.save">Save</button></div>
+      <p class="dim small" data-i18n="files.note">New and delete need generator support (planned).</p>
+    </div>
+  </section>
 
-      <section data-ws="analysis" class="future">
-        <h2 data-i18n="ws.analysis">Analysis</h2>
-        <p class="dim" data-i18n="future.analysis">Run analysis - planned, not available yet.</p>
-      </section>
+  <section id="displayPanel" data-panel="display" data-icon="#i-display" data-title-key="sec.display">
+    <div class="panel-body">
+      <div class="row"><label class="chk"><input type="checkbox" id="blurToggle" checked> <span data-i18n="display.blur">Blur behind panels</span></label>
+        <label class="chk"><input type="checkbox" id="cardToggle" checked> <span data-i18n="display.card">Entity card</span></label></div>
+      <div class="row"><span class="dim" data-i18n="display.opacity">Panel opacity</span><input type="range" id="opacityRange" min="55" max="100" value="84"></div>
+      <h3 data-i18n="sec.layouts">Layouts</h3>
+      <div class="row"><select id="layoutSel"></select><button id="layoutLoad" data-i18n="layouts.load">Load</button><button id="layoutSave" data-i18n="layouts.save">Save</button></div>
+      <div class="row"><input id="layoutName" size="12" data-i18n-ph="layouts.namePh" placeholder="new name"><button id="layoutSaveAs" data-i18n="layouts.saveAs">Save as</button><button id="layoutRename" data-i18n="layouts.rename">Rename</button><button id="layoutDelete" data-i18n="layouts.delete">Delete</button></div>
+      <div class="row"><button id="layoutDefault" data-i18n="layouts.default">Default layout</button><span id="layoutMsg" class="dim small"></span></div>
+      <h3 data-i18n="sec.panels">Show / hide panels</h3>
+      <div id="panelList" class="row"></div>
+    </div>
+  </section>
 
-      <section data-ws="settings">
-        <h2 data-i18n="sec.display">Display</h2>
-        <div class="row"><label class="chk"><input type="checkbox" id="blurToggle" checked> <span data-i18n="display.blur">Blur behind panels</span></label></div>
-        <div class="row"><span class="dim" data-i18n="display.opacity">Panel opacity</span><input type="range" id="opacityRange" min="55" max="100" value="84"></div>
-      </section>
+  <section id="plansPanel" data-panel="plans" data-icon="#i-plans" data-title-key="ws.plans" data-ws="plans">
+    <div class="panel-body"><p class="dim" data-i18n="future.plans">Editing plans for entities and groups - planned, not available yet.</p></div>
+  </section>
 
-      <section data-ws="settings">
-        <h2 data-i18n="sec.layouts">Layouts</h2>
-        <div class="row"><select id="layoutSel"></select><button id="layoutLoad" data-i18n="layouts.load">Load</button><button id="layoutSave" data-i18n="layouts.save">Save</button></div>
-        <div class="row"><input id="layoutName" size="14" data-i18n-ph="layouts.namePh" placeholder="new name"><button id="layoutSaveAs" data-i18n="layouts.saveAs">Save as</button><button id="layoutRename" data-i18n="layouts.rename">Rename</button><button id="layoutDelete" data-i18n="layouts.delete">Delete</button></div>
-        <div class="row"><button id="layoutDefault" data-i18n="layouts.default">Default layout</button><span id="layoutMsg" class="dim small"></span></div>
-        <h2 data-i18n="sec.panels">Show / hide panels</h2>
-        <div id="panelList" class="row"></div>
-      </section>
+  <section id="analysisPanel" data-panel="analysis" data-icon="#i-analysis" data-title-key="ws.analysis" data-ws="analysis">
+    <div class="panel-body"><p class="dim" data-i18n="future.analysis">Run analysis - planned, not available yet.</p></div>
+  </section>
 
-      <section id="calibBox" data-ws="settings" hidden>
-        <h2 data-i18n="sec.calib">Map calibration (admin)</h2>
+  <section id="settingsPanel" data-panel="settings" data-icon="#i-settings" data-title-key="ws.settings" data-ws="settings">
+    <div class="panel-body">
+      <div id="calibBox" hidden>
+        <h3 data-i18n="sec.calib">Map calibration (admin)</h3>
         <p class="dim small" data-i18n-html="calib.help">1. In Unreal, put an entity on a spot you can recognise in the photo and stop the clock. 2. Select it here, press <b>Pick</b>, and click where it <b>really</b> stands in the photo (not on its icon). 3. Repeat with other spots far apart - at least 3 points. A point with a large error is shown in red; remove it with x.</p>
         <div class="row"><button id="calibPick">Pick</button><button id="calibUndo">Undo</button><button id="calibClear">Clear</button></div>
         <div id="calibInfo" class="small dim">no points</div>
         <div class="row"><button id="calibSave" disabled>Save calibration</button><button id="calibReset">Back to default</button></div>
-      </section>
-
-      <section id="usersBox" data-ws="settings" hidden>
-        <h2 data-i18n="sec.users">Users (admin)</h2>
+      </div>
+      <div id="usersBox" hidden>
+        <h3 data-i18n="sec.users">Users (admin)</h3>
         <table id="users"><thead><tr><th>user</th><th>role</th><th></th></tr></thead><tbody></tbody></table>
         <div class="row">
           <input id="newName" placeholder="user" size="10"><input id="newPassword" type="password" placeholder="password (8+)" size="12">
           <select id="newRole"></select><button id="addUser" data-i18n="users.add">Add</button>
         </div>
         <div id="usersMsg" class="bad small"></div>
-      </section>
-
-      <section data-ws="scenario run entities settings plans analysis">
-        <h2><span data-i18n="sec.messages">Messages</span> <label class="dim chk" style="text-transform:none"><input type="checkbox" id="showState"> state</label></h2>
-        <div id="log"></div>
-      </section>
-    </div>
-  </section>
-
-  <!-- entities (step 5.2: the first panel with all four states) -->
-  <section id="entitiesPanel" data-panel="entities" data-icon="#i-entities" data-title-key="sec.entities" data-ws="scenario entities run">
-    <div class="panel-body">
-      <table id="entities"><thead><tr><th data-i18n="col.id">id</th><th data-i18n="col.speed">speed</th><th data-i18n="col.wp">wp</th><th data-i18n="col.status">status</th></tr></thead><tbody></tbody></table>
+      </div>
+      <h3><span data-i18n="sec.messages">Messages</span> <label class="dim chk"><input type="checkbox" id="showState"> state</label></h3>
+      <div id="log"></div>
     </div>
   </section>
 
@@ -173,7 +190,8 @@
       <button class="op pb-play" data-cmd="clock.play" data-i18n-title="clock.play" title="Play"><svg><use href="#i-play"/></svg></button>
       <button class="op" data-cmd="clock.stop" data-i18n-title="clock.stop" title="Stop / Reset"><svg><use href="#i-stop"/></svg></button>
       <button class="op" data-cmd="clock.pause" data-i18n-title="clock.pause" title="Pause"><svg><use href="#i-pause"/></svg></button>
-      <button class="op" id="pbFaster" data-i18n-title="pb.faster" title="Faster (x2)"><svg><use href="#i-ff"/></svg></button>
+      <button class="op pb-small" id="slower" data-i18n-title="pb.slower" title="Slower (/2)">/2</button>
+      <button class="op" id="faster" data-i18n-title="pb.faster" title="Faster (x2)"><svg><use href="#i-ff"/></svg></button>
     </div>
     <div class="pb-field">
       <span class="pb-label" data-i18n="pb.rate">Rate</span>
@@ -189,8 +207,13 @@
     <div class="pb-field">
       <span class="pb-label" data-i18n="pb.state">Status</span>
       <span class="pb-state" id="pbState">-</span>
+      <span id="clock" hidden></span>
     </div>
   </section>
+
+  <!-- floating entity card and waypoint editor (follow their object on screen) -->
+  <div id="entityCard" class="entity-card glass" hidden></div>
+  <div id="wpEditor" class="wp-editor glass" hidden></div>
 </main>
 
 <div id="menu" class="menu" hidden></div>

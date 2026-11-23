@@ -154,6 +154,47 @@
       return { x: (sx - this.w / 2) / this.view.scale + this.view.cx, y: (sy - this.h / 2) / this.view.scale + this.view.cy };
     }
 
+    /** The 3D camera on this map (minimap): { cam:{lat,lon}, target:{lat,lon}, fovDeg } or null. */
+    setViewMarker(m) {
+      this.viewMarker = m;
+      this.dirty = true;
+    }
+
+    /** Screen position (client coordinates) of a geographic point, or null when off the map. */
+    screenOf(lat, lon) {
+      if (!this.map || !this.frame) return null;
+      const s = this.toScreen(this.geoToPixel(lat, lon));
+      if (s.x < 0 || s.y < 0 || s.x > this.w || s.y > this.h) return null;
+      const r = this.canvas.getBoundingClientRect();
+      return { x: r.left + s.x, y: r.top + s.y };
+    }
+
+    _drawViewMarker() {
+      const m = this.viewMarker;
+      if (!m || !m.cam || !m.target) return;
+      const ctx = this.ctx;
+      const c = this.toScreen(this.geoToPixel(m.cam.lat, m.cam.lon));
+      const t = this.toScreen(this.geoToPixel(m.target.lat, m.target.lon));
+      const ang = Math.atan2(t.y - c.y, t.x - c.x), half = ((m.fovDeg || 65) / 2) * Math.PI / 180;
+      const len = Math.max(30, Math.hypot(t.x - c.x, t.y - c.y));
+      ctx.save();
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + Math.cos(ang - half) * len, c.y + Math.sin(ang - half) * len);
+      ctx.lineTo(c.x + Math.cos(ang + half) * len, c.y + Math.sin(ang + half) * len);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.restore();
+    }
+
     fit() {
       if (!this.map || !this.w) return;
       this.view.cx = this.map.width / 2;
@@ -297,6 +338,7 @@
       this._drawRoutes();
       this._drawEntities();
       this._drawCalibration();
+      this._drawViewMarker();
       this._drawScale();
     }
 
@@ -632,6 +674,8 @@
         if (this.mode === "add" && this.opt.canEdit()) {
           const g = this.pixelToGeo(im.x, im.y);
           this.opt.onAddPoint(g.lat, g.lon);
+        } else if (this.opt.onEmptyClick) {
+          this.opt.onEmptyClick(this.pixelToGeo(im.x, im.y));
         }
       };
       c.addEventListener("pointerup", end);

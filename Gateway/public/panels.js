@@ -49,6 +49,7 @@
       this.rect = { x: 0.3, y: 0.15, w: 360, h: 420 }; // floating: x/y as fractions of the stage, w/h px
       this.visible = opts.visible !== false;
       this.minH = opts.minH || 160;
+      this.when = opts.when || null; // extra condition (e.g. the minimap only while 3D is the main view)
       this.z = 10;
       this._build();
     }
@@ -260,7 +261,7 @@
       el.hidden = !this.isShown();
     }
 
-    isShown() { return this.visible && (this.workspaces.length === 0 || this.workspaces.includes(workspace)); }
+    isShown() { return this.visible && (!this.when || this.when()) && (this.workspaces.length === 0 || this.workspaces.includes(workspace)); }
   }
 
   const Panels = {

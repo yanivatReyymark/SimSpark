@@ -63,7 +63,10 @@ export class View3D {
     this.notice.className = "view3d-notice";
     this.notice.hidden = true;
     container.appendChild(this.notice);
-    this.help.innerHTML = "Click: capture mouse (Esc frees) · Right-drag: look · <b>WASD</b> move · <b>Space/E</b> up · <b>C/Q</b> down · <b>Shift</b> fast · wheel: speed · <b>F</b> fly to selected · <b>G</b> follow · drag a point to move it, right-click it for the menu";
+    const tr = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+    const setHelp = () => (this.help.innerHTML = tr("v3d.help", "Click: capture mouse (Esc frees) · Right-drag: look · <b>WASD</b> move · <b>Space/E</b> up · <b>C/Q</b> down · <b>Shift</b> fast · wheel: speed · <b>F</b> fly to selected · <b>G</b> follow · drag a point to move it, right-click it for the menu"));
+    setHelp();
+    window.addEventListener("simspark:lang", setHelp);
     container.appendChild(this.help);
 
     this.scene = new THREE.Scene();
@@ -639,7 +642,24 @@ export class View3D {
       this.hud.textContent = `3D  ·  camera ${g.lat.toFixed(6)}, ${g.lon.toFixed(6)}  ·  ${agl.toFixed(0)} m above ground  ·  heading ${heading.toFixed(0)}°  ·  speed ${this.speed.toFixed(0)} m/s${this.follow ? "  ·  following " + this.selected : ""}`;
       const hit = this._raycastGround(new THREE.Vector2(0, 0));
       if (hit && this.opt.onCursor) { const c = this.frame.toLatLon(hit.x, -hit.z); this.opt.onCursor({ lat: c.lat, lon: c.lon }); }
+      if (this.opt.onCamera) {
+        const ahead = hit || cam.position.clone().add(fwd.clone().setY(0).normalize().multiplyScalar(120));
+        const tg = this.frame.toLatLon(ahead.x, -ahead.z);
+        this.opt.onCamera({ cam: { lat: g.lat, lon: g.lon }, target: { lat: tg.lat, lon: tg.lon }, fovDeg: cam.fov * cam.aspect });
+      }
     }
+  }
+
+  /** Client coordinates of a geographic point in this view, or null when behind the camera / off screen. */
+  screenOf(lat, lon, alt) {
+    if (!this.frame || !this.visible) return null;
+    const p = this.frame.toEN(lat, lon);
+    const ground = this.heightAt(p.e, p.n);
+    const y = (alt != null && Math.abs(alt - ground) >= 3 ? alt : ground) - this.baseAlt + 1.5;
+    const v = new THREE.Vector3(p.e, y, -p.n).project(this.camera);
+    if (v.z > 1 || v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1) return null;
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
 
   _resize() {

@@ -187,3 +187,47 @@ body.rtl .menu, body.rtl .menu button { direction: rtl; text-align: right; }
 .shell .ui-switch { background: var(--c-btn); border: 1px solid rgba(110, 170, 230, .25); border-radius: var(--radius-sm); color: var(--c-text); text-decoration: none; padding: 5px 10px; font-size: 13px; }
 .shell .ui-switch:hover { background: var(--c-btn-hover); }
 .shell .panel { padding: 0; }
+
+/* ---- step 5.3: panel contents */
+.panel-body h3 { margin: 10px 0 6px; font-size: 12.5px; color: #b9cde0; font-weight: 600; letter-spacing: .3px; }
+.panel-body h3:first-child { margin-top: 0; }
+.panel-body table { width: 100%; }
+.info-grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin: 6px 0; }
+.info-grid .k { color: var(--c-dim); }
+.info-grid .v.bad { color: var(--c-red); }
+.minimap-body { padding: 4px; position: relative; overflow: hidden; }
+.mini-host { position: absolute; inset: 4px; border-radius: var(--radius-sm); overflow: hidden; }
+.mini-host > .map { position: absolute; inset: 0; }
+.pb-buttons .pb-small { width: 38px; font-weight: 600; }
+button.danger { border-color: rgba(255, 77, 77, .5); }
+button.danger:hover:not(:disabled) { background: rgba(200, 50, 50, .6); }
+
+/* event log: colour bar = event kind, row tint = own (blue) / foreign (purple) */
+table.events td { font-size: 12.5px; padding: 3px 6px; }
+table.events tr td:first-child { border-left: 3px solid transparent; }
+table.events tr.ev-red td:first-child { border-left-color: var(--c-red); }
+table.events tr.ev-green td:first-child { border-left-color: var(--c-ok); }
+table.events tr.ev-blue td:first-child { border-left-color: var(--c-accent); }
+table.events tr.ev-cyan td:first-child { border-left-color: var(--c-accent-2); }
+table.events tr.ev-grey td:first-child { border-left-color: var(--c-neutral); }
+table.events tr.ev-red { background: rgba(255, 77, 77, .12); }
+table.events tr.ev-foreign td:nth-child(2) { color: #d7a6ff; }
+table.events tr.ev-own td:nth-child(2) { color: #8fc3ff; }
+.ev-filters select, .ev-filters input { font-size: 12.5px; }
+
+/* floating entity card and waypoint editor */
+.entity-card, .wp-editor { position: absolute; z-index: 25; min-width: 230px; max-width: 300px; padding: 8px 10px; }
+.entity-card .card-head, .wp-editor .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid rgba(110, 170, 230, .2); }
+.entity-card .card-head svg, .wp-editor .card-head svg { width: 16px; height: 16px; color: var(--c-accent-2); }
+.entity-card .card-head .spacer, .wp-editor .card-head .spacer { flex: 1; }
+.entity-card .card-head .icon-btn, .wp-editor .card-head .icon-btn { background: none; border: 0; padding: 2px; }
+.card-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.card-actions button { flex: 1; padding: 4px 6px; }
+body.rtl .entity-card, body.rtl .wp-editor { direction: rtl; }
+.wp-editor .row { margin: 4px 0; }
+.wp-editor input { width: 150px; }
+.panel-body #route input { width: 108px; }
+.panel-body #route td { padding: 2px 3px; }
+.panel-body #route button { padding: 3px 7px; }
+.shell .view3d-help { top: 92px; bottom: auto; }
+.shell .map-status { bottom: calc(var(--dock-bottom, 0px) + 10px); }

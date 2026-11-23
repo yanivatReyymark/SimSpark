@@ -26,6 +26,8 @@ const mapView = new SimSparkMap.MapView($("map"), {
   onFollowChange: (on) => ($("follow").checked = on),
   onCalibrateClick: (pixel) => calibrateClick(pixel),
   onCalibrationChange: (points, fit) => calibrationInfo(points, fit),
+  // a click on empty map while the 3D view is the main one (the map is then the minimap): look there
+  onEmptyClick: (g) => { if (in3d && view3d) view3d.focusOn(g.lat, g.lon, (view3d.target() || {}).dist || 150); },
 });
 
 // ---------------------------------------------------------------------------
@@ -48,6 +50,7 @@ async function toggle3D(on = !in3d) {
         onMovePoint: (id, index, lat, lon) => send("route.move", { entityId: id, index, lat, lon }),
         onWaypointMenu: (id, index, point) => waypointMenu(id, index, point),
         onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
+        onCamera: (m) => mapView.setViewMarker(in3d ? m : null),
       });
       await view3d.setMap(currentMap);
       view3d.setScenario(scenario);
@@ -76,6 +79,7 @@ async function toggle3D(on = !in3d) {
     if (t) mapView.centerOn(t.lat, t.lon, Math.max(40, Math.min(1500, t.dist * 1.1)));
   }
   view3d.show(on);
+  window.dispatchEvent(new CustomEvent("simspark:viewmode", { detail: { in3d: on } }));
 }
 $("view3dBtn").onclick = () => toggle3D();
 window.addEventListener("keydown", (ev) => {
@@ -127,6 +131,7 @@ document.addEventListener("keydown", (e) => {
 // ---- waypoint context menu
 
 function waypointMenu(id, index, point) {
+  if (window.WaypointEditor) return WaypointEditor.open(id, index, point, lastMouse); // new interface
   const menu = $("menu");
   menu.innerHTML = "";
   const title = document.createElement("div");
@@ -358,6 +363,7 @@ function handle(msg) {
       break;
     case "event":
       log("ev", `← ${b.type} ${b.entityId || ""} ${b.data && Object.keys(b.data).length ? JSON.stringify(b.data) : ""}`);
+      window.dispatchEvent(new CustomEvent("simspark:event", { detail: b }));
       break;
     case "ack":
       log("in", `← ok ${b.command}${b.message ? ": " + b.message : ""}`);
@@ -424,6 +430,7 @@ function select(id) {
   views((v) => v.setSelected(id));
   syncControls(true);
   renderRoute();
+  window.dispatchEvent(new CustomEvent("simspark:select", { detail: id }));
 }
 
 function syncControls(force) {

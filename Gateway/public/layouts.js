@@ -68,7 +68,7 @@
       cb.type = "checkbox";
       cb.checked = p.visible;
       cb.onchange = () => { p.visible = cb.checked; Panels.layout(); saveLastSoon(); };
-      label.append(cb, " ", p.titleText && p.id === "workspace" ? t("panel.workspace") : t(p.titleKey, p.id));
+      label.append(cb, " ", t(p.titleKey, p.id));
       box.appendChild(label);
     }
   }
