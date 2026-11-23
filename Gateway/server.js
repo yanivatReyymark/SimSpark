@@ -253,6 +253,28 @@ class Gateway {
       return this._json(res, 200, { maps: this._listMaps() });
     }
 
+    // saved panel layouts of the web page, one file per user (step 5.2)
+    if (url.pathname === '/api/layouts') {
+      if (!user) return this._json(res, 401, { error: 'not logged in' });
+      const dir = path.join(this.config.dataDir, 'layouts');
+      const file = path.join(dir, `${user.name.replace(/[^A-Za-z0-9_.-]/g, '_')}.json`);
+      if (req.method === 'GET') {
+        let doc = { layouts: {}, last: null };
+        try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { /* none yet */ }
+        return this._json(res, 200, doc);
+      }
+      if (req.method === 'PUT') {
+        const body = await readJson(req);
+        if (!body || typeof body !== 'object' || typeof body.layouts !== 'object') return this._json(res, 400, { error: 'layouts: object' });
+        const text = JSON.stringify({ layouts: body.layouts, last: body.last || null, at: new Date().toISOString() });
+        if (text.length > 512 * 1024) return this._json(res, 413, { error: 'layouts too big' });
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file + '.tmp', text);
+        fs.renameSync(file + '.tmp', file);
+        return this._json(res, 200, { ok: true });
+      }
+    }
+
     if (url.pathname.startsWith('/api/')) return this._json(res, 404, { error: 'not found' });
 
     // map imagery only for logged-in users

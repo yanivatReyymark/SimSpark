@@ -27,6 +27,9 @@
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H4v16h6M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6zM14 2v5h5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6M20 14v6h-6M4 4l6 6M20 20l-6-6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-float" viewBox="0 0 24 24"><path d="M8 4h12v12H8zM4 8v12h12" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-dock" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM9 4v16" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 </svg>
 
@@ -69,13 +72,7 @@
   <div class="map-status glass"><span id="cursor" class="dim">-</span></div>
 
   <!-- interim workspace panel: the existing tools, grouped by workspace (step 5.1) -->
-  <section class="panel glass" id="wsPanel">
-    <header class="panel-head">
-      <svg class="panel-icon"><use id="wsIcon" href="#i-scenario"/></svg>
-      <h2 id="wsTitle">Scenario</h2>
-      <span class="spacer"></span>
-      <button class="icon-btn collapse" id="wsCollapse" data-i18n-title="panel.collapse" title="Collapse"><svg><use href="#i-chevron"/></svg></button>
-    </header>
+  <section id="wsPanel" data-panel="workspace" data-icon="#i-scenario" data-title-key="ws.scenario">
     <div class="panel-body" id="wsBody">
 
       <section data-ws="run">
@@ -89,10 +86,6 @@
         </div>
       </section>
 
-      <section data-ws="entities run scenario">
-        <h2 data-i18n="sec.entities">Entities</h2>
-        <table id="entities"><thead><tr><th data-i18n="col.id">id</th><th data-i18n="col.speed">speed</th><th data-i18n="col.wp">wp</th><th data-i18n="col.status">status</th></tr></thead><tbody></tbody></table>
-      </section>
 
       <section data-ws="entities">
         <h2><span data-i18n="sec.selected">Selected</span>: <select id="entitySel"></select> <button id="focusMap" data-i18n="sel.show" data-i18n-title="sel.showTip" title="Center the map on it">Show</button> <button id="focus" data-i18n="sel.camera" data-i18n-title="sel.cameraTip" title="Move the generator's camera to it">Camera</button></h2>
@@ -133,6 +126,15 @@
         <div class="row"><span class="dim" data-i18n="display.opacity">Panel opacity</span><input type="range" id="opacityRange" min="55" max="100" value="84"></div>
       </section>
 
+      <section data-ws="settings">
+        <h2 data-i18n="sec.layouts">Layouts</h2>
+        <div class="row"><select id="layoutSel"></select><button id="layoutLoad" data-i18n="layouts.load">Load</button><button id="layoutSave" data-i18n="layouts.save">Save</button></div>
+        <div class="row"><input id="layoutName" size="14" data-i18n-ph="layouts.namePh" placeholder="new name"><button id="layoutSaveAs" data-i18n="layouts.saveAs">Save as</button><button id="layoutRename" data-i18n="layouts.rename">Rename</button><button id="layoutDelete" data-i18n="layouts.delete">Delete</button></div>
+        <div class="row"><button id="layoutDefault" data-i18n="layouts.default">Default layout</button><span id="layoutMsg" class="dim small"></span></div>
+        <h2 data-i18n="sec.panels">Show / hide panels</h2>
+        <div id="panelList" class="row"></div>
+      </section>
+
       <section id="calibBox" data-ws="settings" hidden>
         <h2 data-i18n="sec.calib">Map calibration (admin)</h2>
         <p class="dim small" data-i18n-html="calib.help">1. In Unreal, put an entity on a spot you can recognise in the photo and stop the clock. 2. Select it here, press <b>Pick</b>, and click where it <b>really</b> stands in the photo (not on its icon). 3. Repeat with other spots far apart - at least 3 points. A point with a large error is shown in red; remove it with x.</p>
@@ -155,6 +157,13 @@
         <h2><span data-i18n="sec.messages">Messages</span> <label class="dim chk" style="text-transform:none"><input type="checkbox" id="showState"> state</label></h2>
         <div id="log"></div>
       </section>
+    </div>
+  </section>
+
+  <!-- entities (step 5.2: the first panel with all four states) -->
+  <section id="entitiesPanel" data-panel="entities" data-icon="#i-entities" data-title-key="sec.entities" data-ws="scenario entities run">
+    <div class="panel-body">
+      <table id="entities"><thead><tr><th data-i18n="col.id">id</th><th data-i18n="col.speed">speed</th><th data-i18n="col.wp">wp</th><th data-i18n="col.status">status</th></tr></thead><tbody></tbody></table>
     </div>
   </section>
 
@@ -188,6 +197,8 @@
 <script src="i18n.js"></script>
 <script src="map.js"></script>
 <script src="app.js"></script>
+<script src="panels.js"></script>
 <script src="shell.js"></script>
+<script src="layouts.js"></script>
 </body>
 </html>

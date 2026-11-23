@@ -396,6 +396,7 @@ function applyState(b) {
     tbody.appendChild(tr);
   }
   views((v) => v.setState(b.entities || []));
+  window.dispatchEvent(new CustomEvent("simspark:state"));
   fillEntitySelect(Object.keys(entities));
   syncControls();
 }

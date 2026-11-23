@@ -52,6 +52,15 @@ button to switch to the other (**Classic** / **New interface**), and `/` opens t
 in that browser (`/?ui=new` always opens the new one). Both use the same `app.js`, so commands
 and behaviour are the same.
 
+## Panels and layouts (new interface)
+
+Every window of the new interface is a panel with four states: **collapsed** (only its header,
+a handle - click it to peek), **peek** (a short summary), **docked** (full, attached to the left,
+right or bottom edge) and **floating** (full, anywhere). Drag a docked panel by its title to pull
+it loose; drag a floating one to an edge to dock it (a dashed frame shows where); resize from
+the edges. The arrangement is saved per user on the gateway (`data/layouts/<user>.json`) and
+restored on the next login; named layouts are managed under Settings > Layouts.
+
 ## 3D view
 
 The **3D** button on the map (or the V key) switches between the 2D map and a 3D view of the same

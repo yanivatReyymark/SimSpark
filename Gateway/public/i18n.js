@@ -67,6 +67,29 @@
     "state.Running": ["Running", "רץ"],
     "state.Paused": ["Paused", "מושהה"],
     "state.Stopped": ["Stopped", "עצור"],
+    "panel.undock": ["Undock (float)", "ניתוק (חלון צף)"],
+    "panel.dock": ["Dock to the edge", "עגינה לקצה"],
+    "panel.workspace": ["Workspace", "סביבת עבודה"],
+    "peek.selected": ["Selected", "נבחרה"],
+    "peek.entities": ["entities", "ישויות"],
+    "peek.foreign": ["foreign", "זרות"],
+    "peek.blocked": ["blocked", "חסומות"],
+    "sec.layouts": ["Layouts", "פריסות תצוגה"],
+    "sec.panels": ["Show / hide panels", "הצגה והסתרה של חלונות"],
+    "layouts.load": ["Load", "טעינה"],
+    "layouts.save": ["Save", "שמירה"],
+    "layouts.saveAs": ["Save as", "שמירה בשם"],
+    "layouts.rename": ["Rename", "שינוי שם"],
+    "layouts.delete": ["Delete", "מחיקה"],
+    "layouts.default": ["Default layout", "פריסת ברירת מחדל"],
+    "layouts.namePh": ["new name", "שם חדש"],
+    "layouts.current": ["(current)", "(נוכחית)"],
+    "layouts.saved": ["saved", "נשמרה"],
+    "layouts.loaded": ["loaded", "נטענה"],
+    "layouts.deleted": ["deleted", "נמחקה"],
+    "layouts.needName": ["type a name first", "צריך להקליד שם"],
+    "layouts.pick": ["pick a saved layout", "צריך לבחור פריסה שמורה"],
+    "layouts.offline": ["could not reach the gateway", "אין חיבור לשער"],
     "gen.connected": ["connected", "מחובר"],
     "gen.disconnected": ["disconnected", "מנותק"],
     "gen.gateway offline": ["gateway offline", "השער לא זמין"],
@@ -94,6 +117,10 @@
       if (!originals.has(el)) originals.set(el, el.innerHTML);
       const v = lang === "he" ? (T[el.dataset.i18nHtml] || [])[1] : null;
       el.innerHTML = v || originals.get(el);
+    });
+    root.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+      if (!el.dataset.phEn) el.dataset.phEn = el.placeholder;
+      el.placeholder = t(el.dataset.i18nPh, el.dataset.phEn);
     });
     root.querySelectorAll("[data-i18n-title]").forEach((el) => {
       if (!el.dataset.titleEn) el.dataset.titleEn = el.title;
