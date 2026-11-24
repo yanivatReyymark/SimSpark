@@ -23,6 +23,7 @@ const readline = require('readline');
 const { acceptUpgrade, rejectUpgrade } = require('./lib/ws');
 const { Auth } = require('./lib/auth');
 const { ROLES, rank, canRun } = require('./lib/permissions');
+const { PixelStream } = require('./lib/pixelstream');
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -39,6 +40,7 @@ function loadConfig() {
   config.generator = Object.assign({ url: 'ws://127.0.0.1:7780/scenario', token: '' }, config.generator);
   config.dataDir = path.resolve(path.dirname(file), config.dataDir || 'data');
   config.sessionHours = config.sessionHours || 12;
+  config.pixelStreaming = Object.assign({ url: 'http://127.0.0.1:80', page: 'uiless.html' }, config.pixelStreaming);
   return config;
 }
 
@@ -95,6 +97,7 @@ class Gateway {
     this.upstreamReady = false;
     this.reconnectMs = 1000;
     this.auditFile = path.join(config.dataDir, 'audit.log');
+    this.pixelStream = new PixelStream(config.pixelStreaming);
   }
 
   _loadTls() {
@@ -120,7 +123,7 @@ class Gateway {
   start() {
     const handler = (req, res) => this._http(req, res).catch((err) => this._json(res, 500, { error: String(err.message || err) }));
     this.server = this.tls ? https.createServer(this.tls, handler) : http.createServer(handler);
-    this.server.on('upgrade', (req, socket) => this._upgrade(req, socket));
+    this.server.on('upgrade', (req, socket, head) => this._upgrade(req, socket, head));
     this.server.on('tlsClientError', (err) => console.log(`[gateway] TLS handshake failed: ${err.code || err.message}`));
 
     // With TLS, the same port also answers plain http:// with a redirect to https://
@@ -224,6 +227,19 @@ class Gateway {
         this._audit({ user: user.name, ip, type: 'users.delete', body: { name } });
         return this._json(res, 200, { users: this.auth.listUsers() });
       }
+    }
+
+    // Unreal 3D view (Pixel Streaming): is it running, and its player page under /ps/
+    if (url.pathname === '/api/ps/status') {
+      if (!user) return this._json(res, 401, { error: 'not logged in' });
+      return this._json(res, 200, await this.pixelStream.probe());
+    }
+    if (url.pathname.startsWith('/ps/')) {
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'text/plain' });
+        return res.end('not logged in');
+      }
+      return this.pixelStream.proxyHttp(req, res, url.pathname.slice(3) + url.search);
     }
 
     if (url.pathname === '/api/maps') {
@@ -347,19 +363,28 @@ class Gateway {
 
   // ---- browser WebSockets
 
-  _upgrade(req, socket) {
+  _sameOrigin(req) {
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+      return new URL(origin).host === req.headers.host;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  _upgrade(req, socket, head) {
     const url = new URL(req.url, 'http://x');
+    // The Unreal player page (/ps/) opens its WebSocket on this host with path "/": pass it on.
+    if (url.pathname === '/') {
+      if (!this._sameOrigin(req)) return rejectUpgrade(socket, 403, 'Forbidden');
+      if (!this.auth.fromCookie(req.headers.cookie)) return rejectUpgrade(socket, 401, 'Unauthorized');
+      return this.pixelStream.proxyUpgrade(req, socket, head);
+    }
     if (url.pathname !== '/api') return rejectUpgrade(socket, 404, 'Not Found');
 
     // same-origin only (blocks other sites from using a logged-in browser)
-    const origin = req.headers.origin;
-    if (origin) {
-      let originHost = '';
-      try {
-        originHost = new URL(origin).host;
-      } catch (_) {}
-      if (originHost !== req.headers.host) return rejectUpgrade(socket, 403, 'Forbidden');
-    }
+    if (!this._sameOrigin(req)) return rejectUpgrade(socket, 403, 'Forbidden');
 
     const user = this.auth.fromCookie(req.headers.cookie);
     if (!user) return rejectUpgrade(socket, 401, 'Unauthorized');

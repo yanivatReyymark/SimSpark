@@ -78,8 +78,56 @@ async function toggle3D(on = !in3d) {
     const t = view3d.target();
     if (t) mapView.centerOn(t.lat, t.lon, Math.max(40, Math.min(1500, t.dist * 1.1)));
   }
-  view3d.show(on);
+  apply3dSource();
   window.dispatchEvent(new CustomEvent("simspark:viewmode", { detail: { in3d: on } }));
+}
+
+// ---------------------------------------------------------------------------
+// Second 3D source (step 3.7): the picture Unreal renders, streamed with Pixel Streaming.
+// The gateway serves Unreal's player page under /ps/ and passes its WebSocket through.
+
+let src3d = "webgl";
+try { if (localStorage.getItem("simspark.src3d") === "unreal") src3d = "unreal"; } catch (e) { /* storage off */ }
+$("src3d").value = src3d;
+$("src3d").onchange = () => {
+  src3d = $("src3d").value;
+  try { localStorage.setItem("simspark.src3d", src3d); } catch (e) { /* storage off */ }
+  apply3dSource();
+};
+
+async function apply3dSource() {
+  const ue = in3d && src3d === "unreal";
+  if (view3d) view3d.show(in3d && !ue);
+  document.body.classList.toggle("in3d-ue", ue);
+  $("viewUe").hidden = !ue;
+  const frame = $("viewUe").querySelector("iframe");
+  if (!ue) {
+    if (frame) frame.remove(); // leaving: stop receiving the video
+    return;
+  }
+  mapView.setViewMarker(null);
+  if (frame) return;
+  const msg = $("viewUeMsg");
+  msg.onclick = () => apply3dSource(); // try again
+  msg.textContent = I18N.t("ue.connecting", "Connecting to Unreal...");
+  msg.hidden = false;
+  let st = null;
+  try {
+    const r = await fetch("/api/ps/status");
+    if (r.ok) st = await r.json();
+  } catch (e) { /* gateway down */ }
+  if (!(in3d && src3d === "unreal") || $("viewUe").querySelector("iframe")) return; // changed meanwhile
+  if (!st || !st.available) {
+    msg.textContent = I18N.t("ue.off", "The Unreal stream is not running.");
+    return;
+  }
+  msg.hidden = true;
+  const f = document.createElement("iframe");
+  f.src = st.page;
+  f.title = "Unreal";
+  f.allow = "autoplay; fullscreen";
+  $("viewUe").appendChild(f);
+  f.focus();
 }
 $("view3dBtn").onclick = () => toggle3D();
 window.addEventListener("keydown", (ev) => {

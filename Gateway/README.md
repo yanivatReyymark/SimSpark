@@ -73,6 +73,25 @@ triangles (lowest LOD; a translucent box only when the mesh data cannot be read)
 again after moving models or changing the calibration. three.js (MIT) is in `public/vendor/three`,
 so nothing is fetched from the internet.
 
+## Unreal 3D view (Pixel Streaming)
+
+In 3D, the selector next to the **2D** button chooses where the picture comes from:
+**WebGL** (drawn in the browser, the default) or **Unreal** (the picture Unreal renders,
+streamed as video with Unreal's Pixel Streaming 2 plugin, which the project enables).
+
+1. In Unreal: **Pixel Streaming > Stream Level Editor** in the editor toolbar. Unreal starts its
+   own signalling server on this PC (port 80 for viewers, 8888 for the streamer).
+2. In the web page: switch to 3D and choose **Unreal**. If the stream is not running yet the view
+   says so; click the message to try again.
+
+The gateway serves the player page itself (`public/vendor/pixelstreaming`, MIT, from Epic's
+PixelStreamingInfrastructure) at `/ps/`, so nothing is downloaded on a closed network, and passes
+the player's WebSocket through to Unreal. The video then flows directly between Unreal and the
+browser (WebRTC), on the local network. Only a logged-in user gets the page or the WebSocket.
+For now there is one shared stream: whoever moves the camera moves it for everyone watching.
+If Unreal's viewer port is not 80, set it in `config.json`:
+`"pixelStreaming": { "url": "http://127.0.0.1:<port>" }`.
+
 ## Roles
 
 | role | may |

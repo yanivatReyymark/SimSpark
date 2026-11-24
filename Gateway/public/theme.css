@@ -86,6 +86,13 @@ body.shell { background: var(--c-bg); color: var(--c-text); font-family: var(--f
 /* ---- stage: the view fills it, everything else floats */
 .shell .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: block; padding: 0; }
 .shell .stage > .map { position: absolute; inset: 0; }
+/* Unreal 3D view (Pixel Streaming): the player page in a frame under the panels */
+.shell .view-ue { background: #05080c; }
+.shell .view-ue iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.shell .view-ue-msg { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); max-width: 520px; padding: 14px 18px; border-radius: var(--radius-sm); background: rgba(var(--c-glass), .85); border: 1px solid var(--c-border); color: var(--c-text); text-align: center; cursor: pointer; line-height: 1.5; }
+.shell .src3d { display: none; }
+body.in3d .src3d { display: inline-block; }
+body.in3d-ue .view3d-hud, body.in3d-ue .view3d-help { display: none; }
 
 .shell .map-toolbar {
   top: 10px; left: calc(var(--dock-left, 0px) + 12px); padding: 6px; gap: 6px; direction: ltr;

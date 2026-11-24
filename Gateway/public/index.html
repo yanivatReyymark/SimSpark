@@ -61,9 +61,16 @@
 <main class="stage">
   <div id="map" class="map"></div>
   <div id="view3d" class="map view3d" hidden></div>
+  <div id="viewUe" class="map view-ue" hidden>
+    <div id="viewUeMsg" class="view-ue-msg" dir="auto"></div>
+  </div>
 
   <div class="map-toolbar glass">
     <button id="view3dBtn" data-i18n-title="map.toggle3dTip" title="Switch between the 2D map and the 3D view (V)">3D</button>
+    <select id="src3d" class="src3d" data-i18n-title="map.src3dTip" title="3D view: drawn in the browser (WebGL) or streamed from Unreal">
+      <option value="webgl" data-i18n="map.srcWebgl">WebGL</option>
+      <option value="unreal" data-i18n="map.srcUnreal">Unreal</option>
+    </select>
     <select id="mapSel" title="map"></select>
     <button id="modePan" class="mode on" data-i18n="map.pan" data-i18n-title="map.panTip" title="Drag to pan, wheel to zoom, drag a point to move it">Pan</button>
     <button id="modeAdd" class="mode op" data-i18n="map.add" data-i18n-title="map.addTip" title="Click on the map to add a waypoint to the selected entity">Add points</button>
