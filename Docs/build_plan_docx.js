@@ -15,15 +15,16 @@ const ACCENT = '1F3A5F';
 
 const run = (text, opts = {}) => new TextRun({ text, font: FONT, rightToLeft: true, ...opts });
 const para = (children, opts = {}) => new Paragraph({
-  bidirectional: true, alignment: AlignmentType.RIGHT,
+  bidirectional: true, alignment: AlignmentType.START,
   children: Array.isArray(children) ? children : [typeof children === 'string' ? run(children) : children],
   ...opts,
 });
-const h1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, bidirectional: true, alignment: AlignmentType.RIGHT, children: [run(t)] });
-const bullet = (t) => para([run(t)], { numbering: { reference: 'bullets', level: 0 } });
-const numbered = (t) => para([run(t)], { numbering: { reference: 'numbers', level: 0 } });
+const h1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, bidirectional: true, alignment: AlignmentType.START, children: [run(t)] });
+const LIST_IND = { start: 540, hanging: 300 };
+const bullet = (t) => para([run('•\t' + t)], { indent: LIST_IND, tabStops: [] });
+const numbered = (t, i) => para([run((i + 1) + '.\t' + t)], { indent: LIST_IND });
 
-const h2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, bidirectional: true, alignment: AlignmentType.RIGHT, children: [run(t)] });
+const h2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, bidirectional: true, alignment: AlignmentType.START, children: [run(t)] });
 function explainer(ex) {
   if (!ex) return [];
   const out = [h1(ex.title), para(ex.intro)];
@@ -75,7 +76,7 @@ const spacer = () => para('', { spacing: { after: 60 } });
 const done = data.stages.filter((s) => s[4] === 'הושלם').length;
 
 const children = [
-  new Paragraph({ heading: HeadingLevel.TITLE, bidirectional: true, alignment: AlignmentType.RIGHT, children: [run(data.title)] }),
+  new Paragraph({ heading: HeadingLevel.TITLE, bidirectional: true, alignment: AlignmentType.START, children: [run(data.title)] }),
   para([run(data.subtitle, { size: 28, color: ACCENT })], { spacing: { after: 120 } }),
   para([run(`גרסה ${data.version}  ·  עודכן ${data.updated}  ·  ${done} מתוך ${data.stages.length} שלבים הושלמו`, { size: 18, color: '666666' })],
     { border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: ACCENT, space: 4 } }, spacing: { after: 240 } }),
@@ -84,7 +85,7 @@ const children = [
   para(data.goal),
 
   h1('2. הנחות עבודה'),
-  ...data.assumptions.map(numbered),
+  ...data.assumptions.map((t, i) => numbered(t, i)),
 
   h1('3. החלטות ארכיטקטורה'),
   table(['החלטה', 'פירוט ונימוק'], data.decisions, [2600, CONTENT_W - 2600]),
@@ -101,7 +102,7 @@ const children = [
   para([run('מחוץ לשלב 1: כמה ישויות, תקשורת ממשית בין התוכנות, הקלטה, אורקסטרטור ו-Simulink. ההחלטות בפרק 3 משאירות להם מקום.', { size: 18, italics: true, color: '555555' })]),
 
   h1('7. המשך הדרך'),
-  ...data.roadmap.map((t) => para([run(t)], { numbering: { reference: 'roadmap', level: 0 } })),
+  ...data.roadmap.map((t, i) => numbered(t, i)),
 
   h1('8. נושאים פתוחים וסיכונים'),
   table(['נושא', 'פירוט', 'מצב'], data.issues, [2200, CONTENT_W - 2200 - 1500, 1500]),
@@ -122,9 +123,9 @@ const doc = new Document({
   },
   numbering: {
     config: [
-      { reference: 'bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', alignment: AlignmentType.RIGHT, style: { paragraph: { indent: { right: 540, hanging: 270 } } } }] },
-      { reference: 'roadmap', levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.RIGHT, style: { paragraph: { indent: { right: 540, hanging: 360 } } } }] },
-      { reference: 'numbers', levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.RIGHT, style: { paragraph: { indent: { right: 540, hanging: 360 } } } }] },
+      { reference: 'bullets', levels: [{ level: 0, format: LevelFormat.BULLET, text: '•', alignment: AlignmentType.START, style: { paragraph: { indent: { right: 540, hanging: 270 } } } }] },
+      { reference: 'roadmap', levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.START, style: { paragraph: { indent: { right: 540, hanging: 360 } } } }] },
+      { reference: 'numbers', levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.START, style: { paragraph: { indent: { right: 540, hanging: 360 } } } }] },
     ],
   },
   sections: [{
