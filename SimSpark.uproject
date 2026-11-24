@@ -41,6 +41,10 @@
 		{
 			"Name": "ScenarioCore",
 			"Enabled": true
+		},
+		{
+			"Name": "PixelStreaming2",
+			"Enabled": true
 		}
 	]
 }
