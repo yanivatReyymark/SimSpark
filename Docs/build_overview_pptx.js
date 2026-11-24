@@ -5,17 +5,17 @@ const sharp = require("sharp");
 const fa = require("react-icons/fa");
 const { applyTheme } = require("/root/.claude/skills/synced/5b1b5a07-ee3d-45cc-831c-460523ceed40_eb373666-f398-453e-acbd-34da143ae6e1/pptx/scripts/apply_theme.js");
 
-// dark theme taken from the SimSpark web UI (theme.css)
+// light palette, same tones as the alternatives-comparison deck
 const HEX = {
-  bg: "07101C", panel: "0D1B2E", panel2: "12263F", text: "E8F0F8", dim: "93A7BB",
-  accent: "3D9BFF", accent2: "5FD0FF", ok: "4FE08A", warn: "FFB547", red: "FF4D4D", foreign: "A77BFF",
-  border: "2A4F78",
+  bg: "F6F4EE", panel: "FBFBF8", panel2: "E3EDF8", text: "14213D", dim: "3E4A5E",
+  accent: "A9481F", accent2: "2B5C9E", ok: "2E7D4F", warn: "9A6416", red: "B3261E", foreign: "6B4FA0",
+  border: "D9D4C7", cover: "14213D", coverText: "F6F4EE", coverDim: "D6DCE8", coverAccent: "F2B48F",
 };
 const THEME = {
-  name: "SimSpark Dark",
+  name: "SimSpark Light",
   headFontFace: "Arial", bodyFontFace: "Arial",
   colors: {
-    dk1: HEX.bg, lt1: HEX.text, dk2: HEX.panel, lt2: HEX.dim,
+    dk1: HEX.text, lt1: HEX.bg, dk2: HEX.dim, lt2: HEX.panel,
     accent1: HEX.accent, accent2: HEX.accent2, accent3: HEX.ok, accent4: HEX.warn, accent5: HEX.red, accent6: HEX.foreign,
     hlink: HEX.accent2, folHlink: HEX.foreign,
   },
@@ -29,7 +29,7 @@ pres.author = "SimSpark";
 pres.rtlMode = true;
 const C = pres.SchemeColor;
 // scheme aliases
-const BG = C.text1, TXT = C.background1, PANEL = C.text2, DIM = C.background2;
+const BG = C.background1, TXT = C.text1, PANEL = C.background2, DIM = C.text2;
 const ACC = C.accent1, ACC2 = C.accent2, OK = C.accent3, WARN = C.accent4, RED = C.accent5, FOR = C.accent6;
 
 const W = 13.333;
@@ -38,10 +38,10 @@ const RTL = { rtlMode: true, align: "right" };
 // ---------------------------------------------------------------- layouts
 pres.defineSlideMaster({
   title: "SS_TITLE",
-  background: { color: BG },
+  background: { color: HEX.cover },
   objects: [
-    { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 2.35, w: 11.7, h: 1.5, fontSize: 40, bold: true, color: TXT, align: "right", valign: "bottom", rtlMode: true, margin: 0 }, text: "" } },
-    { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 4.0, w: 11.7, h: 1.0, fontSize: 18, color: DIM, align: "right", valign: "top", rtlMode: true, margin: 0 }, text: "" } },
+    { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 2.35, w: 11.7, h: 1.5, fontSize: 40, bold: true, color: HEX.coverText, align: "right", valign: "bottom", rtlMode: true, margin: 0 }, text: "" } },
+    { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 4.0, w: 11.7, h: 1.0, fontSize: 18, color: HEX.coverDim, align: "right", valign: "top", rtlMode: true, margin: 0 }, text: "" } },
   ],
 });
 pres.defineSlideMaster({
@@ -145,9 +145,9 @@ async function build() {
   let s = pres.addSlide({ masterName: "SS_TITLE", sectionTitle: "פתיחה" });
   s.addText("מחולל תרחישים מבוסס Unreal 5.8", { placeholder: "title" });
   s.addText("סקירה: מטרה, הנחות, ארכיטקטורה, ביזור, סביבה ושלבים · תכנית עבודה גרסה 2.5 · נובמבר 2026", { placeholder: "body" });
-  s.addText("SimSpark", { x: 0.8, y: 1.0, w: 11.7, h: 0.5, fontSize: 18, bold: true, color: ACC2, align: "right", margin: 0, isTextBox: true, objectName: "brand" });
+  s.addText("SimSpark", { x: 0.8, y: 1.0, w: 11.7, h: 0.5, fontSize: 18, bold: true, color: HEX.coverAccent, align: "right", margin: 0, isTextBox: true, objectName: "brand" });
   const cx = 2.4, cy = 5.75;
-  for (const [dx, dy] of [[-1.3, -0.75], [1.3, -0.75], [-1.5, 0.5], [1.5, 0.5], [0, 1.0]]) line(s, cx, cy, cx + dx, cy + dy, { color: HEX.border, width: 1.5, name: "hub spoke" });
+  for (const [dx, dy] of [[-1.3, -0.75], [1.3, -0.75], [-1.5, 0.5], [1.5, 0.5], [0, 1.0]]) line(s, cx, cy, cx + dx, cy + dy, { color: "5A6A86", width: 1.5, name: "hub spoke" });
   for (const [dx, dy, k] of [[-1.3, -0.75, "cubes"], [1.3, -0.75, "robot"], [-1.5, 0.5, "globe"], [1.5, 0.5, "tools"], [0, 1.0, "lan"]]) iconDot(s, k, cx + dx - 0.3, cy + dy - 0.3, 0.6, PANEL, "hub node");
   iconDot(s, "relay", cx - 0.5, cy - 0.5, 1.0, ACC, "hub centre");
   s.addNotes("סקירה ברמה גבוהה של פרקים 1 עד 6 במסמך התכנית.");
