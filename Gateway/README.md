@@ -45,16 +45,9 @@ the server.
 **Closed network:** `make-offline-package.ps1 -NodeInstaller <node-v22-x64.msi>` builds a folder to
 carry over; the full procedure is in `Docs/ClosedNetwork.md` (Hebrew).
 
-## Two interfaces
+## Panels and layouts
 
-The new interface (step 5) is at `/`; the original one is kept at `/classic.html`. Each has a
-button to switch to the other (**Classic** / **New interface**), and `/` opens the one used last
-in that browser (`/?ui=new` always opens the new one). Both use the same `app.js`, so commands
-and behaviour are the same.
-
-## Panels and layouts (new interface)
-
-Every window of the new interface is a panel with four states: **collapsed** (only its header,
+Every window of the interface is a panel with four states: **collapsed** (only its header,
 a handle - click it to peek), **peek** (a short summary), **docked** (full, attached to the left,
 right or bottom edge) and **floating** (full, anywhere). Drag a docked panel by its title to pull
 it loose; drag a floating one to an edge to dock it (a dashed frame shows where); resize from

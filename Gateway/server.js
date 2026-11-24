@@ -284,8 +284,13 @@ class Gateway {
     }
 
     // static files; the app itself needs a session
+    // the original interface was retired; old bookmarks land on the main page
+    if (url.pathname === '/classic.html') {
+      res.writeHead(302, { Location: '/' });
+      return res.end();
+    }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
-    if ((file === '/index.html' || file === '/classic.html') && !user) {
+    if (file === '/index.html' && !user) {
       res.writeHead(302, { Location: '/login.html' });
       return res.end();
     }
