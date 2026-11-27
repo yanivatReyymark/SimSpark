@@ -9,6 +9,7 @@
 #include "Math/RotationMatrix.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -294,6 +295,30 @@ void AScenarioControlActor::SetStreamMode(bool bOn)
 	bStreamMode = bOn;
 	if (Panel)
 		Panel->SetVisibility(bOn ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+
+	// every other top-level widget on screen too (the Lat / Lon box of GeoreferencedViewer, ...)
+	if (bOn)
+	{
+		HiddenForStream.Reset();
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Widgets, UUserWidget::StaticClass(), /*TopLevelOnly=*/true);
+		for (UUserWidget* Widget : Widgets)
+		{
+			if (!Widget || Widget == Panel || !Widget->IsInViewport() || Widget->GetVisibility() == ESlateVisibility::Collapsed)
+				continue;
+			HiddenForStream.Emplace(Widget, Widget->GetVisibility());
+			Widget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	else
+	{
+		for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Entry : HiddenForStream)
+		{
+			if (UUserWidget* Widget = Entry.Key.Get())
+				Widget->SetVisibility(Entry.Value);
+		}
+		HiddenForStream.Reset();
+	}
 	if (GEngine)
 	{
 		if (bOn)

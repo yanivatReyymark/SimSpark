@@ -11,6 +11,8 @@ class APlayerController;
 class UMaterialInstanceDynamic;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UUserWidget;
+enum class ESlateVisibility : uint8;
 
 /**
  * Scenario run-control. Drop ONE into the level (Place Actors -> "Scenario Control").
@@ -130,6 +132,8 @@ private:
 
 	bool bStreamMode = false;
 	bool bScreenMessagesBeforeStream = true;
+	/** Other on-screen widgets hidden in stream mode (e.g. the Lat / Lon box), with their visibility before. */
+	TArray<TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>> HiddenForStream;
 
 	TWeakObjectPtr<UScenarioEntityComponent> Selected;
 	bool bRouteEditMode = false;
