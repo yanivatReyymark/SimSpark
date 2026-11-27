@@ -66,10 +66,13 @@ const www = process.argv[2];
   const ws = seen.ws.find((w) => w.url);
   ok('player websocket reached Unreal side: ' + JSON.stringify(ws), ws && ws.url === '/' && ws.origin === 'http://127.0.0.1' && !ws.cookie);
   ok('player spoke through the pipe: ' + JSON.stringify(seen.ws.filter((w) => w.fromPlayer).map((w) => w.fromPlayer)), seen.ws.some((w) => w.fromPlayer && /listStreamers|subscribe/.test(w.fromPlayer)));
+  const sm = () => gen.received.filter((m) => m.type === 'view.streamMode').map((m) => m.body.on);
+  ok('Unreal told to hide its panel: ' + JSON.stringify(sm()), sm()[sm().length - 1] === true);
   await page.screenshot({ path: '/tmp/ps-unreal.png' });
   await page.selectOption('#src3d', 'webgl');
   await page.waitForTimeout(800);
   ok('back to WebGL removes the frame', !(await page.$('#viewUe iframe')) && await page.isVisible('#view3d'));
+  ok('Unreal told to show its panel again: ' + JSON.stringify(sm()), sm()[sm().length - 1] === false);
   // stream off: message instead of frame
   fake.close();
   for (const s of [fake]) s.closeAllConnections && s.closeAllConnections();

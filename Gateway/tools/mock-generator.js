@@ -67,6 +67,7 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           return broadcast(envelope('scenario', scenarioDoc()));
         case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
         case 'scenario.save': return ack({ message: `Saved ${b.name}` });
+        case 'view.streamMode': return ack({ on: b.on !== false });
         default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));
       }
     });

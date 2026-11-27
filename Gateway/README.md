@@ -79,8 +79,10 @@ In 3D, the selector next to the **2D** button chooses where the picture comes fr
 **WebGL** (drawn in the browser, the default) or **Unreal** (the picture Unreal renders,
 streamed as video with Unreal's Pixel Streaming 2 plugin, which the project enables).
 
-1. In Unreal: **Pixel Streaming > Stream Level Editor** in the editor toolbar. Unreal starts its
-   own signalling server on this PC (port 80 for viewers, 8888 for the streamer).
+1. In Unreal press **Play**: the game view streams by itself, and clicks and keys in the web reach
+   SimSpark's own controls (select an entity, add and drag waypoints, WASD). Unreal runs its own
+   signalling server on this PC (port 80 for viewers, 8888 for the streamer). Without Play,
+   **Pixel Streaming > Stream Level Editor** streams the editor window instead.
 2. In the web page: switch to 3D and choose **Unreal**. If the stream is not running yet the view
    says so; click the message to try again.
 
@@ -88,6 +90,8 @@ The gateway serves the player page itself (`public/vendor/pixelstreaming`, MIT, 
 PixelStreamingInfrastructure) at `/ps/`, so nothing is downloaded on a closed network, and passes
 the player's WebSocket through to Unreal. The video then flows directly between Unreal and the
 browser (WebRTC), on the local network. Only a logged-in user gets the page or the WebSocket.
+While the web shows the Unreal picture it sends `view.streamMode`, and Unreal hides its own panel
+and on-screen messages (the web has its own panels); switching back to WebGL shows them again.
 For now there is one shared stream: whoever moves the camera moves it for everyone watching.
 If Unreal's viewer port is not 80, set it in `config.json`:
 `"pixelStreaming": { "url": "http://127.0.0.1:<port>" }`.

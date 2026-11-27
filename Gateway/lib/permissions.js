@@ -7,7 +7,7 @@ const rank = (role) => ROLES.indexOf(role);
 
 /** Minimum role for a command type; null = not allowed through the gateway. */
 function requiredRole(type) {
-  if (type === 'scenario.list' || type === 'view.focus') return 'viewer';
+  if (type === 'scenario.list' || type === 'view.focus' || type === 'view.streamMode') return 'viewer';
   if (/^(clock|entity|route)\./.test(type)) return 'operator';
   if (type === 'scenario.save' || type === 'scenario.load') return 'operator';
   return null;

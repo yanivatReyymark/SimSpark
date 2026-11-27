@@ -8,6 +8,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -278,6 +279,34 @@ bool AScenarioControlActor::GetHoveredWaypoint(UScenarioEntityComponent*& OutEnt
 	OutEntity = HoverEntity.Get();
 	OutIndex = HoverIndex;
 	return OutEntity && OutEntity->Route.IsValidIndex(OutIndex);
+}
+
+void AScenarioControlActor::EndPlay(const EEndPlayReason::Type Reason)
+{
+	SetStreamMode(false); // the editor keeps GEngine: give its on-screen messages back
+	Super::EndPlay(Reason);
+}
+
+void AScenarioControlActor::SetStreamMode(bool bOn)
+{
+	if (bOn == bStreamMode)
+		return;
+	bStreamMode = bOn;
+	if (Panel)
+		Panel->SetVisibility(bOn ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	if (GEngine)
+	{
+		if (bOn)
+		{
+			bScreenMessagesBeforeStream = GEngine->bEnableOnScreenDebugMessages;
+			GEngine->bEnableOnScreenDebugMessages = false;
+			GEngine->ClearOnScreenDebugMessages();
+		}
+		else
+		{
+			GEngine->bEnableOnScreenDebugMessages = bScreenMessagesBeforeStream;
+		}
+	}
 }
 
 void AScenarioControlActor::FocusOnSelected(float DistanceM)

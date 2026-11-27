@@ -493,6 +493,25 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 		return FString();
 	}
 
+	// The web shows this screen as a video (Pixel Streaming, step 3.7): hide the Unreal panel and
+	// the engine's on-screen messages while it does, since the web has its own panels.
+	if (Type == TEXT("view.streamMode"))
+	{
+		bool bOn = true;
+		Body->TryGetBoolField(TEXT("on"), bOn);
+		int32 Count = 0;
+		for (TActorIterator<AScenarioControlActor> It(GetWorld()); It; ++It)
+		{
+			It->SetStreamMode(bOn);
+			++Count;
+		}
+		if (Count == 0)
+			return TEXT("no ScenarioControlActor in the level");
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetBoolField(TEXT("on"), bOn);
+		return FString();
+	}
+
 	return FString::Printf(TEXT("unknown command '%s'"), *Type);
 }
 

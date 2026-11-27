@@ -95,8 +95,18 @@ $("src3d").onchange = () => {
   apply3dSource();
 };
 
+// Unreal hides its own panel and on-screen messages while the web shows its picture.
+let ueStreamMode = false;
+function setUeStreamMode(on) {
+  if (on === ueStreamMode || !ws || ws.readyState !== WebSocket.OPEN) return;
+  ueStreamMode = on;
+  send("view.streamMode", { on });
+}
+window.addEventListener("beforeunload", () => setUeStreamMode(false));
+
 async function apply3dSource() {
   const ue = in3d && src3d === "unreal";
+  setUeStreamMode(ue);
   if (view3d) view3d.show(in3d && !ue);
   document.body.classList.toggle("in3d-ue", ue);
   $("viewUe").hidden = !ue;
@@ -399,6 +409,8 @@ function handle(msg) {
       applyState(b);
       if (!selected && b.entities.length) select(b.entities[0].entityId);
       else renderRoute();
+      ueStreamMode = false; // a (re)started generator starts with its panel shown
+      setUeStreamMode(in3d && src3d === "unreal");
       break;
     case "state":
       if ($("showState").checked) log("in", "← state " + JSON.stringify(b.clock));

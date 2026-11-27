@@ -17,7 +17,7 @@
     "map.src3dTip": ["3D view: drawn in the browser (WebGL) or streamed from Unreal", "תצוגת תלת-ממד: מצוירת בדפדפן (WebGL) או מוזרמת מ-Unreal"],
     "map.srcWebgl": ["WebGL", "WebGL"],
     "map.srcUnreal": ["Unreal", "Unreal"],
-    "ue.off": ["The Unreal stream is not running. In Unreal: Pixel Streaming > Stream Level Editor (or play with streaming on), then click here to try again.", "ההזרמה מ-Unreal לא פעילה. כדי להפעיל אותה, בוחרים ב-Unreal בתפריט \u2066Pixel Streaming\u2069 את \u2066Stream Level Editor\u2069, ואז לוחצים כאן כדי לנסות שוב."],
+    "ue.off": ["The Unreal stream is not running. Press Play in Unreal (it streams automatically), or use \u2066Pixel Streaming > Stream Level Editor\u2069, then click here to try again.", "ההזרמה מ-Unreal לא פעילה. לוחצים Play ב-Unreal (ההזרמה מתחילה לבד), או בוחרים בתפריט \u2066Pixel Streaming\u2069 את \u2066Stream Level Editor\u2069, ואז לוחצים כאן כדי לנסות שוב."],
     "ue.connecting": ["Connecting to Unreal...", "מתחבר ל-Unreal..."],
     "map.toggle3dTip": ["Switch between the 2D map and the 3D view (V)", "מעבר בין מפה דו-ממדית לתלת-ממד (V)"],
     "map.pan": ["Pan", "ניווט"],

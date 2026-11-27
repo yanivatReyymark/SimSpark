@@ -64,6 +64,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Scenario")
 	bool IsNavMeshVisible() const { return bNavMeshVisible; }
 
+	/**
+	 * Stream mode (step 3.7): the screen is being watched in the web as a Pixel Streaming video.
+	 * Hides the Unreal panel and the engine's on-screen debug messages; off restores them.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Scenario")
+	void SetStreamMode(bool bOn);
+
+	UFUNCTION(BlueprintPure, Category = "Scenario")
+	bool IsStreamMode() const { return bStreamMode; }
+
 	/** Moves the viewer behind and above the selected entity (DistanceM away), looking at it. */
 	UFUNCTION(BlueprintCallable, Category = "Scenario")
 	void FocusOnSelected(float DistanceM = 10.f);
@@ -86,6 +96,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	/** Hover, drag, right-click and add-point handling for route waypoints. */
@@ -116,6 +127,9 @@ private:
 	bool bLoggedDraw = false;
 
 	UPROPERTY() TObjectPtr<UScenarioPanelWidget> Panel;
+
+	bool bStreamMode = false;
+	bool bScreenMessagesBeforeStream = true;
 
 	TWeakObjectPtr<UScenarioEntityComponent> Selected;
 	bool bRouteEditMode = false;

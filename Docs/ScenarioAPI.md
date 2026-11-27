@@ -133,6 +133,7 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 | `scenario.save` | `name` | operator |
 | `scenario.load` | `name` | operator |
 | `view.focus` | `entityId` או `lat`, `lon` | viewer (משפיע רק על תצוגה במסך המחולל, אם יש) |
+| `view.streamMode` | `on` (bool) | viewer. המסך של המחולל מוצג ב-Web כווידאו (Pixel Streaming): מסתיר את הפאנל של Unreal ואת הודעות המנוע על המסך, ו-`false` מחזיר אותם |
 
 כל פקודה עוברת דרך אותן פונקציות שהפאנל ב-Unreal משתמש בהן היום (`SetWaypointGeo`, `RemoveWaypoint`, `SetUsePathPlanning` וכו'), כך שאין שני מסלולי לוגיקה.
 
