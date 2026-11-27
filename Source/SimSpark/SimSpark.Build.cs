@@ -15,7 +15,7 @@ public class SimSpark : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			// in the editor, Play runs inside the level viewport: stream that, input included
-			PrivateDependencyModuleNames.Add("PixelStreaming2Editor");
+			PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming2Editor", "PixelStreaming2Servers" });
 		}
 
 		// Uncomment if you are using Slate UI
