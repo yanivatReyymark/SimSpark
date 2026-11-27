@@ -1151,7 +1151,21 @@ void UScenarioPanelWidget::OnWebStop()
 	}
 	else
 	{
-		ScenarioWeb_SetError(TEXT("not started from here (console window or background task)"));
+		// started elsewhere (console window, background task, an earlier editor session):
+		// Gateway/tools/stop.js ends it by the process id the gateway recorded
+		const FString Dir = ScenarioWeb_Dir();
+		FProcHandle Stopper = FPlatformProcess::CreateProc(TEXT("node.exe"), TEXT("tools/stop.js"),
+			/*bLaunchDetached=*/true, /*bLaunchHidden=*/true, /*bLaunchReallyHidden=*/true, nullptr, 0, *Dir, nullptr);
+		if (Stopper.IsValid())
+		{
+			FPlatformProcess::CloseProc(Stopper);
+			GScenarioWebInfo = TEXT("stopping the gateway...");
+			GScenarioWebInfoAt = FPlatformTime::Seconds();
+		}
+		else
+		{
+			ScenarioWeb_SetError(TEXT("cannot start node.exe - install Node.js 22 or later"));
+		}
 	}
 }
 
@@ -1208,7 +1222,7 @@ void UScenarioPanelWidget::UpdateWebStatus()
 	if (WebStartBtn)
 		WebStartBtn->SetIsEnabled(!bConnected && !bOwn);
 	if (WebStopBtn)
-		WebStopBtn->SetIsEnabled(bOwn);
+		WebStopBtn->SetIsEnabled(bOwn || bConnected);
 	if (WebOpenBtn)
 		WebOpenBtn->SetIsEnabled(bConnected);
 }

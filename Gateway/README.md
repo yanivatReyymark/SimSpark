@@ -73,14 +73,22 @@ triangles (lowest LOD; a translucent box only when the mesh data cannot be read)
 again after moving models or changing the calibration. three.js (MIT) is in `public/vendor/three`,
 so nothing is fetched from the internet.
 
+## Stopping the gateway
+
+**Stop** in the Unreal panel ends the gateway wherever it was started (console window, background
+task, an earlier editor session): the gateway records its process id in `data/control.json` and
+`node tools/stop.js` ends that process. Then **Start** runs the current code.
+
 ## Unreal 3D view (Pixel Streaming)
 
 In 3D, the selector next to the **2D** button chooses where the picture comes from:
 **WebGL** (drawn in the browser, the default) or **Unreal** (the picture Unreal renders,
 streamed as video with Unreal's Pixel Streaming 2 plugin, which the project enables).
 
-1. In Unreal press **Play**: about a second later the game view starts streaming by itself (the
-   SimSpark module starts Pixel Streaming once the play window exists; `-SimSparkNoAutoStream` turns this off), and clicks and keys in the web reach
+1. In Unreal press **Play**: about a second later the picture starts streaming by itself. In the
+   editor the SimSpark module starts Pixel Streaming's level editor viewport stream, where Play runs
+   (the same as Pixel Streaming > Stream Level Editor), and stops it when Play ends;
+   `-SimSparkNoAutoStream` turns this off, and clicks and keys in the web reach
    SimSpark's own controls (select an entity, add and drag waypoints, WASD). Unreal runs its own
    signalling server on this PC (port 80 for viewers, 8888 for the streamer). Without Play,
    **Pixel Streaming > Stream Level Editor** streams the editor window instead.

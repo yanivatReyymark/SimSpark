@@ -4,20 +4,29 @@
 #include "Modules/ModuleManager.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "IPixelStreaming2Module.h"
 #include "IPixelStreaming2Streamer.h"
 #include "IPixelStreaming2InputHandler.h"
-#include "Engine/GameViewportClient.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
+#if WITH_EDITOR
+#include "IPixelStreaming2EditorModule.h"
+#include "PixelStreaming2SettingsEnums.h"
+#endif
 
-// Step 3.7: when Play starts, Pixel Streaming 2 tries to stream the game window before the window
-// exists ("Failed to get PIE viewport"), and the web gets an empty streamer list. This module waits
-// until the play world has a viewport and then starts the default streamer, once per Play session,
-// exactly as Pixel Streaming > Start Streaming does. -SimSparkNoAutoStream turns it off.
+// Step 3.7: stream the Play picture to the web (Pixel Streaming 2) without touching its menu.
+// When Play starts, Pixel Streaming tries to stream the play window before it exists ("Failed to get
+// PIE viewport"), and a streamer started by hand afterwards shows the picture but drops the browser's
+// mouse and keys. What works in the editor is streaming the level editor viewport, which is where
+// Play runs, input included. So once Play has a viewport this module starts:
+//   - in the editor: Pixel Streaming's level editor viewport stream (as Pixel Streaming >
+//     Stream Level Editor), stopped again when Play ends;
+//   - in a packaged game: the default streamer, aimed at the game window.
+// -SimSparkNoAutoStream turns it off.
 class FSimSparkModule : public FDefaultGameModuleImpl
 {
 public:
@@ -42,45 +51,48 @@ private:
 
 		UWorld* Play = nullptr;
 		UGameViewportClient* PlayViewport = nullptr;
+		bool bInEditor = false;
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
 			if ((Context.WorldType == EWorldType::PIE || Context.WorldType == EWorldType::Game) && Context.World() && Context.GameViewport)
 			{
 				Play = Context.World();
 				PlayViewport = Context.GameViewport;
+				bInEditor = Context.WorldType == EWorldType::PIE;
 				break;
 			}
 		}
+
 		if (!Play)
 		{
-			// Play ended: stop the stream started for it, so the next Play starts a fresh one
-			if (bStartedForPlay && FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2")))
-			{
-				IPixelStreaming2Module& PixelStreaming = IPixelStreaming2Module::Get();
-				TSharedPtr<IPixelStreaming2Streamer> Streamer = PixelStreaming.FindStreamer(PixelStreaming.GetDefaultStreamerID());
-				if (Streamer.IsValid())
-					Streamer->StopStreaming();
-			}
-			bStartedForPlay = false;
+			if (bStartedForPlay)
+				Stop();
 			HandledWorld.Reset();
 			return true;
 		}
 		if (HandledWorld.Get() == Play || Play->GetRealTimeSeconds() < 1.0)
 			return true; // this Play session is done, or its window is still settling
-
-		if (!FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2")))
-			return true;
-		IPixelStreaming2Module& PixelStreaming = IPixelStreaming2Module::Get();
-		if (!PixelStreaming.IsReady())
+		if (!FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2")) || !IPixelStreaming2Module::Get().IsReady())
 			return true;
 
 		HandledWorld = Play;
+#if !WITH_EDITOR
+		(void)bInEditor;
+#endif
+#if WITH_EDITOR
+		if (bInEditor)
+		{
+			UE_LOG(LogTemp, Log, TEXT("SimSpark: streaming the level editor viewport (Play) with Pixel Streaming"));
+			IPixelStreaming2EditorModule::Get().StartStreaming(EPixelStreaming2EditorStreamTypes::LevelEditorViewport);
+			bStartedForPlay = true;
+			bStartedEditorStream = true;
+			return true;
+		}
+#endif
+		IPixelStreaming2Module& PixelStreaming = IPixelStreaming2Module::Get();
 		TSharedPtr<IPixelStreaming2Streamer> Streamer = PixelStreaming.FindStreamer(PixelStreaming.GetDefaultStreamerID());
 		if (!Streamer.IsValid())
 			return true;
-
-		// Input from the browser goes to the play window: without a target the streamer started
-		// this way shows the picture but drops the mouse and keys.
 		if (TSharedPtr<IPixelStreaming2InputHandler> Input = Streamer->GetInputHandler().Pin())
 		{
 			if (TSharedPtr<SViewport> Widget = PlayViewport->GetGameViewportWidget())
@@ -88,19 +100,37 @@ private:
 			if (TSharedPtr<SWindow> Window = PlayViewport->GetWindow())
 				Input->SetTargetWindow(Window);
 		}
-
 		if (!Streamer->IsConnected())
 		{
-			UE_LOG(LogTemp, Log, TEXT("SimSpark: starting Pixel Streaming for the play window"));
+			UE_LOG(LogTemp, Log, TEXT("SimSpark: starting Pixel Streaming for the game window"));
 			Streamer->StartStreaming();
 			bStartedForPlay = true;
 		}
 		return true;
 	}
 
+	// Play ended: stop the stream started for it, so the next Play starts a fresh one
+	void Stop()
+	{
+#if WITH_EDITOR
+		if (bStartedEditorStream && FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2Editor")))
+			IPixelStreaming2EditorModule::Get().StopStreaming();
+#endif
+		if (!bStartedEditorStream && FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2")))
+		{
+			IPixelStreaming2Module& PixelStreaming = IPixelStreaming2Module::Get();
+			TSharedPtr<IPixelStreaming2Streamer> Streamer = PixelStreaming.FindStreamer(PixelStreaming.GetDefaultStreamerID());
+			if (Streamer.IsValid())
+				Streamer->StopStreaming();
+		}
+		bStartedForPlay = false;
+		bStartedEditorStream = false;
+	}
+
 	FTSTicker::FDelegateHandle TickHandle;
 	TWeakObjectPtr<UWorld> HandledWorld;
 	bool bStartedForPlay = false;
+	bool bStartedEditorStream = false;
 };
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FSimSparkModule, SimSpark, "SimSpark");

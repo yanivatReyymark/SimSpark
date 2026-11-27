@@ -669,6 +669,17 @@ if (require.main === module) {
     startLogFile(config);
     const gateway = new Gateway(config);
     gateway.start();
+    // who is running: lets "Stop" in the Unreal panel (tools/stop.js) end a gateway started
+    // anywhere (console window, background task, an earlier editor session)
+    const controlFile = path.join(config.dataDir, 'control.json');
+    try {
+      fs.writeFileSync(controlFile, JSON.stringify({ pid: process.pid, port: config.listen.port, started: new Date().toISOString() }));
+    } catch (_) {}
+    process.on('exit', () => {
+      try {
+        if (JSON.parse(fs.readFileSync(controlFile, 'utf8')).pid === process.pid) fs.unlinkSync(controlFile);
+      } catch (_) {}
+    });
     const shutdown = () => (gateway.stop(), process.exit(0));
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);

@@ -11,7 +11,12 @@ public class SimSpark : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore" });
 
 		// Pixel Streaming 2: start the stream by itself once Play has a viewport (step 3.7)
-		PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming2", "PixelStreaming2Core", "PixelStreaming2Input", "Slate", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "PixelStreaming2", "PixelStreaming2Core", "PixelStreaming2Input", "PixelStreaming2Settings", "Slate", "SlateCore" });
+		if (Target.bBuildEditor)
+		{
+			// in the editor, Play runs inside the level viewport: stream that, input included
+			PrivateDependencyModuleNames.Add("PixelStreaming2Editor");
+		}
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
