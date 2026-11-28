@@ -70,8 +70,16 @@ private:
 			HandledWorld.Reset();
 			return true;
 		}
-		if (HandledWorld.Get() == Play || Play->GetRealTimeSeconds() < 1.0)
-			return true; // this Play session is done, or its window is still settling
+		if (HandledWorld.Get() == Play)
+		{
+			// Pixel Streaming may also start its own play-window streamer, which shows the picture but
+			// takes no input. Two streamers leave the web player waiting for a choice, so keep only ours.
+			if (bStartedEditorStream)
+				StopDefaultStreamer();
+			return true;
+		}
+		if (Play->GetRealTimeSeconds() < 1.0)
+			return true; // the play window is still settling
 		if (!FModuleManager::Get().IsModuleLoaded(TEXT("PixelStreaming2")) || !IPixelStreaming2Module::Get().IsReady())
 			return true;
 
@@ -83,6 +91,7 @@ private:
 		if (bInEditor)
 		{
 			UE_LOG(LogTemp, Log, TEXT("SimSpark: streaming the level editor viewport (Play) with Pixel Streaming"));
+			StopDefaultStreamer();
 			IPixelStreaming2EditorModule::Get().StartStreaming(EPixelStreaming2EditorStreamTypes::LevelEditorViewport);
 			bStartedForPlay = true;
 			bStartedEditorStream = true;
@@ -107,6 +116,17 @@ private:
 			bStartedForPlay = true;
 		}
 		return true;
+	}
+
+	void StopDefaultStreamer()
+	{
+		IPixelStreaming2Module& PixelStreaming = IPixelStreaming2Module::Get();
+		TSharedPtr<IPixelStreaming2Streamer> Streamer = PixelStreaming.FindStreamer(PixelStreaming.GetDefaultStreamerID());
+		if (Streamer.IsValid() && Streamer->IsConnected())
+		{
+			UE_LOG(LogTemp, Log, TEXT("SimSpark: stopping the default Pixel Streaming streamer (the editor viewport stream carries Play)"));
+			Streamer->StopStreaming();
+		}
 	}
 
 	// Play ended: stop the stream started for it, so the next Play starts a fresh one
