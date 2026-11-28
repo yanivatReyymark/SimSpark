@@ -418,6 +418,7 @@ function handle(msg) {
       break;
     case "scenario":
       scenario = b;
+      if (!savedRoutes) snapshotRoutes(); // first scenario after connecting / loading = the saved one
       views((v) => v.setScenario(scenario));
       renderRoute();
       break;
@@ -427,6 +428,8 @@ function handle(msg) {
       break;
     case "ack":
       log("in", `← ok ${b.command}${b.message ? ": " + b.message : ""}`);
+      if (b.command === "scenario.save") snapshotRoutes();
+      if (b.command === "scenario.load") savedRoutes = null; // the next scenario message is the loaded file
       if (b.scenarios) fillFiles(b.scenarios);
       break;
     case "error":
@@ -452,7 +455,7 @@ function applyState(b) {
     const tr = document.createElement("tr");
     tr.dataset.id = e.entityId;
     if (e.entityId === selected) tr.className = "sel";
-    const cells = [e.entityId, e.speedMps.toFixed(1), r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
+    const cells = [e.entityId + (routeDirty(e.entityId) ? " *" : ""), e.speedMps.toFixed(1), r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
     cells.forEach((t, i) => {
       const td = document.createElement("td");
       td.textContent = t;
@@ -533,7 +536,33 @@ function renderRoute() {
     tr.append(num, tdLat, tdLon, tdBtn);
     tbody.appendChild(tr);
   });
+  updateRouteSaveRow();
 }
+
+// ---------------------------------------------------------------------------
+// Unsaved route changes: a route edited here or in Unreal (dragging a point) is kept in the running
+// scenario only until it is saved to the scenario file.
+
+let savedRoutes = null; // entityId -> route as saved (null: take the next scenario message)
+const routeKey = (ent) => JSON.stringify([ent.loopRoute ? 1 : 0, ...(ent.route || []).map((p) => [p.lat.toFixed(7), p.lon.toFixed(7)])]);
+function snapshotRoutes() {
+  savedRoutes = {};
+  for (const ent of (scenario && scenario.entities) || []) savedRoutes[ent.id] = routeKey(ent);
+  updateRouteSaveRow();
+}
+function routeDirty(id) {
+  if (!savedRoutes || !scenario) return false;
+  const ent = (scenario.entities || []).find((x) => x.id === id);
+  return !!ent && savedRoutes[id] !== routeKey(ent);
+}
+function updateRouteSaveRow() {
+  const dirty = (scenario && scenario.entities || []).filter((x) => routeDirty(x.id)).map((x) => x.id);
+  $("routeSaveRow").hidden = !dirty.length;
+  $("routeDirtyText").textContent = dirty.length
+    ? I18N.t("sel.routeDirty", "Route changed, not saved") + (dirty.length > 1 || dirty[0] !== selected ? ": " + dirty.join(", ") : "")
+    : "";
+}
+$("saveRoute").onclick = () => send("scenario.save", { name: $("saveName").value });
 
 function fillFiles(names) {
   const sel = $("files");

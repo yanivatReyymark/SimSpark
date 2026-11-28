@@ -12,6 +12,7 @@ class UMaterialInstanceDynamic;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UUserWidget;
+class UTextRenderComponent;
 enum class ESlateVisibility : uint8;
 
 /**
@@ -129,6 +130,17 @@ private:
 	bool bLoggedDraw = false;
 
 	UPROPERTY() TObjectPtr<UScenarioPanelWidget> Panel;
+
+	/** Name above every entity (local ones and ghosts of other simulators), in this many pixels. */
+	UPROPERTY(EditAnywhere, Category = "Scenario|Labels")
+	bool bShowEntityLabels = true;
+
+	UPROPERTY(EditAnywhere, Category = "Scenario|Labels", meta = (ClampMin = "8", ClampMax = "64"))
+	float LabelHeightPx = 18.f;
+
+	void UpdateLabels();
+	// components are owned by this actor (outer), so the GC keeps them alive through OwnedComponents
+	TMap<TWeakObjectPtr<AActor>, TObjectPtr<UTextRenderComponent>> Labels;
 
 	bool bStreamMode = false;
 	bool bScreenMessagesBeforeStream = true;

@@ -236,3 +236,8 @@ body.rtl .entity-card, body.rtl .wp-editor { direction: rtl; }
 .panel-body #route button { padding: 3px 7px; }
 .shell .view3d-help { top: 92px; bottom: auto; }
 .shell .map-status { bottom: calc(var(--dock-bottom, 0px) + 10px); }
+
+/* unsaved route changes (selected entity panel) */
+.shell .warn { color: var(--c-warn); }
+.shell .route-save { align-items: center; gap: 8px; flex-wrap: wrap; }
+.shell .route-save .warn { flex: 1; min-width: 120px; }

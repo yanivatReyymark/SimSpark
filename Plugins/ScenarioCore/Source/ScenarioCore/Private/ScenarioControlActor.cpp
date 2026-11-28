@@ -9,6 +9,10 @@
 #include "Math/RotationMatrix.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "Components/TextRenderComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "EngineUtils.h"
+#include "ScenarioGhostActor.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -68,6 +72,84 @@ void AScenarioControlActor::Tick(float DeltaSeconds)
 		UE_LOG(LogTemp, Log, TEXT("ScenarioControlActor: actor tick is running"));
 	}
 	UpdateFrame();
+	UpdateLabels();
+}
+
+// ---------------------------------------------------------------------------
+// Entity names on screen: a text above each entity, turned to the camera and sized by distance so
+// it reads the same near and far. Ghosts (entities of other simulators) are labelled too.
+
+void AScenarioControlActor::UpdateLabels()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? UGameplayStatics::GetPlayerController(World, 0) : nullptr;
+	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager : nullptr;
+
+	// who should have a label, and its text
+	TMap<AActor*, FString> Wanted;
+	if (bShowEntityLabels && Camera)
+	{
+		if (UScenarioClockSubsystem* Clock = GetClock())
+		{
+			for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+			{
+				if (Entity && Entity->GetOwner())
+					Wanted.Add(Entity->GetOwner(), Entity->GetResolvedEntityId());
+			}
+		}
+		for (TActorIterator<AScenarioGhostActor> It(World); It; ++It)
+			Wanted.Add(*It, It->GetEntityId());
+	}
+
+	// drop labels of entities that are gone
+	for (auto It = Labels.CreateIterator(); It; ++It)
+	{
+		AActor* Target = It->Key.Get();
+		if (!Target || !Wanted.Contains(Target))
+		{
+			if (It->Value)
+				It->Value->DestroyComponent();
+			It.RemoveCurrent();
+		}
+	}
+	if (Wanted.Num() == 0)
+		return;
+
+	const FVector CamLoc = Camera->GetCameraLocation();
+	const float Fov = FMath::Clamp(Camera->GetFOVAngle(), 5.f, 170.f);
+	int32 ViewW = 0, ViewH = 0;
+	PC->GetViewportSize(ViewW, ViewH);
+	const float ViewHeight = FMath::Max(ViewH, 200);
+	// horizontal FOV -> world size of one pixel at 1 cm, from the viewport's aspect
+	const float Aspect = ViewW > 0 ? float(ViewW) / ViewHeight : 16.f / 9.f;
+	const float TanHalfV = FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f)) / Aspect;
+
+	for (const TPair<AActor*, FString>& Pair : Wanted)
+	{
+		AActor* Target = Pair.Key;
+		TObjectPtr<UTextRenderComponent>& Label = Labels.FindOrAdd(Target);
+		if (!Label)
+		{
+			Label = NewObject<UTextRenderComponent>(this);
+			Label->SetMobility(EComponentMobility::Movable);
+			Label->SetHorizontalAlignment(EHTA_Center);
+			Label->SetVerticalAlignment(EVRTA_TextBottom);
+			Label->SetTextRenderColor(FColor::White);
+			Label->SetCastShadow(false);
+			Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Label->SetupAttachment(GetRootComponent());
+			Label->RegisterComponent();
+		}
+		Label->SetText(FText::FromString(Pair.Value));
+
+		FVector Origin, Extent;
+		Target->GetActorBounds(/*bOnlyCollidingComponents=*/false, Origin, Extent);
+		const FVector At(Origin.X, Origin.Y, Origin.Z + Extent.Z + 60.f);
+		const float Distance = FVector::Dist(CamLoc, At);
+		Label->SetWorldLocation(At);
+		Label->SetWorldRotation((CamLoc - At).Rotation());
+		Label->SetWorldSize(FMath::Clamp(2.f * Distance * TanHalfV * LabelHeightPx / ViewHeight, 20.f, 5000.f));
+	}
 }
 
 void AScenarioControlActor::UpdateFrame()
