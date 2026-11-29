@@ -23,7 +23,114 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "FileHelpers.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogScenarioApi, Log, All);
+
+// ---------------------------------------------------------------------------
+// Routes edited during Play live in the Play copy of the level and are gone when Play stops.
+// route.commit copies an entity's route into the same entity in the editor's level, and the level
+// is saved as soon as Play ends (Unreal does not save levels while playing).
+
+namespace
+{
+	int32 ScenarioApi_CommitGeneration = 0;
+
+#if WITH_EDITOR
+	TArray<TWeakObjectPtr<UPackage>> ScenarioApi_PackagesToSave;
+	bool ScenarioApi_EndPieHooked = false;
+
+	UScenarioEntityComponent* ScenarioApi_EditorCounterpart(const UScenarioEntityComponent* PlayEntity)
+	{
+		if (!GEditor || !PlayEntity || !PlayEntity->GetWorld() || !PlayEntity->GetWorld()->IsPlayInEditor())
+			return nullptr;
+		UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+		if (!EditorWorld)
+			return nullptr;
+		const FString Id = PlayEntity->GetResolvedEntityId();
+		const AActor* PlayOwner = PlayEntity->GetOwner();
+		for (TActorIterator<AActor> It(EditorWorld); It; ++It)
+		{
+			UScenarioEntityComponent* Candidate = It->FindComponentByClass<UScenarioEntityComponent>();
+			if (Candidate && Candidate->GetResolvedEntityId() == Id)
+				return Candidate;
+		}
+		// fall back to the actor of the same name (an entity whose id comes from its actor)
+		if (PlayOwner)
+		{
+			for (TActorIterator<AActor> It(EditorWorld); It; ++It)
+				if (It->GetFName() == PlayOwner->GetFName())
+					return It->FindComponentByClass<UScenarioEntityComponent>();
+		}
+		return nullptr;
+	}
+
+	FString ScenarioApi_RouteKey(const UScenarioEntityComponent* Entity)
+	{
+		FString Key = Entity->bLoopRoute ? TEXT("L") : TEXT("-");
+		for (const FScenarioGeoPoint& Point : Entity->Route)
+			Key += FString::Printf(TEXT("|%.7f,%.7f"), Point.Lat, Point.Lon);
+		return Key;
+	}
+
+	void ScenarioApi_SavePendingPackages(bool /*bIsSimulating*/)
+	{
+		TArray<UPackage*> Packages;
+		for (const TWeakObjectPtr<UPackage>& Package : ScenarioApi_PackagesToSave)
+			if (Package.IsValid())
+				Packages.AddUnique(Package.Get());
+		ScenarioApi_PackagesToSave.Reset();
+		if (Packages.Num() == 0)
+			return;
+		// after the Play world is torn down
+		GEditor->GetTimerManager()->SetTimerForNextTick([Packages]()
+		{
+			const bool bOk = UEditorLoadingAndSavingUtils::SavePackages(Packages, /*bOnlyDirty=*/false);
+			UE_LOG(LogScenarioApi, Log, TEXT("saved %d level package(s) with committed routes: %s"), Packages.Num(), bOk ? TEXT("ok") : TEXT("FAILED"));
+		});
+	}
+#endif
+
+	/** "" when the route was written into the level; otherwise why not. */
+	FString ScenarioApi_CommitRoute(UScenarioEntityComponent* PlayEntity)
+	{
+#if WITH_EDITOR
+		UScenarioEntityComponent* EditorEntity = ScenarioApi_EditorCounterpart(PlayEntity);
+		if (!EditorEntity)
+			return PlayEntity->GetWorld() && PlayEntity->GetWorld()->IsPlayInEditor()
+				? TEXT("this entity is not part of the level (added or loaded during Play) - save the scenario to a file instead")
+				: TEXT("route.commit works while playing in the Unreal editor");
+		EditorEntity->Modify();
+		EditorEntity->Route = PlayEntity->Route;
+		EditorEntity->bLoopRoute = PlayEntity->bLoopRoute;
+		if (AActor* Owner = EditorEntity->GetOwner())
+			Owner->Modify();
+		ScenarioApi_PackagesToSave.AddUnique(EditorEntity->GetPackage());
+		if (!ScenarioApi_EndPieHooked)
+		{
+			ScenarioApi_EndPieHooked = true;
+			FEditorDelegates::EndPIE.AddStatic(&ScenarioApi_SavePendingPackages);
+		}
+		++ScenarioApi_CommitGeneration;
+		return FString();
+#else
+		return TEXT("route.commit works only in the Unreal editor - save the scenario to a file instead");
+#endif
+	}
+
+	/** true/false: the Play route differs from the level's; unset when there is no level to compare with. */
+	TOptional<bool> ScenarioApi_RouteDirty(const UScenarioEntityComponent* PlayEntity)
+	{
+#if WITH_EDITOR
+		if (const UScenarioEntityComponent* EditorEntity = ScenarioApi_EditorCounterpart(PlayEntity))
+			return ScenarioApi_RouteKey(EditorEntity) != ScenarioApi_RouteKey(PlayEntity);
+#endif
+		return TOptional<bool>();
+	}
+}
 
 namespace
 {
@@ -372,6 +479,14 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 			if (!Entity->SetStartPose(Lat, Lon, static_cast<float>(Heading)))
 				return TEXT("cannot place the entity there");
 		}
+		else if (Type == TEXT("route.commit"))
+		{
+			const FString Why = ScenarioApi_CommitRoute(Entity);
+			if (!Why.IsEmpty())
+				return Why;
+			OutResult = MakeShared<FJsonObject>();
+			OutResult->SetStringField(TEXT("message"), FString::Printf(TEXT("route of %s kept in the level (saved when Play stops)"), *EntityId));
+		}
 		else if (Type == TEXT("route.set"))
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
@@ -696,7 +811,28 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 {
 	FString Message;
 	const TSharedPtr<FJsonObject> Json = UScenarioFileLibrary::BuildScenarioJson(GetWorld(), TEXT("live"), Message);
-	return Json.IsValid() ? Json : MakeShared<FJsonObject>();
+	if (!Json.IsValid())
+		return MakeShared<FJsonObject>();
+
+	// routeDirty: the route was changed during Play and not yet kept in the level (route.commit)
+	const TArray<TSharedPtr<FJsonValue>>* Entities = nullptr;
+	if (Json->TryGetArrayField(TEXT("entities"), Entities))
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *Entities)
+		{
+			const TSharedPtr<FJsonObject> E = Value.IsValid() ? Value->AsObject() : nullptr;
+			FString Id;
+			if (!E.IsValid() || !E->TryGetStringField(TEXT("id"), Id))
+				continue;
+			if (const UScenarioEntityComponent* Entity = FindEntity(Id))
+			{
+				const TOptional<bool> Dirty = ScenarioApi_RouteDirty(Entity);
+				if (Dirty.IsSet())
+					E->SetBoolField(TEXT("routeDirty"), Dirty.GetValue());
+			}
+		}
+	}
+	return Json;
 }
 
 // ---------------------------------------------------------------------------
@@ -773,7 +909,7 @@ FString UScenarioApiSubsystem::ComputeScenarioSignature() const
 	if (!Clock)
 		return FString();
 
-	FString Signature;
+	FString Signature = FString::Printf(TEXT("C%d;"), ScenarioApi_CommitGeneration);
 	for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
 	{
 		Signature += Entity->GetResolvedEntityId();

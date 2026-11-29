@@ -404,6 +404,7 @@ function handle(msg) {
     case "welcome":
       log("in", `← welcome: ${b.entities.length} entities`);
       scenario = b.scenario;
+      if (!savedRoutes) snapshotRoutes();
       views((v) => v.setScenario(scenario));
       fillFiles(b.scenarios || []);
       applyState(b);
@@ -550,10 +551,14 @@ function snapshotRoutes() {
   for (const ent of (scenario && scenario.entities) || []) savedRoutes[ent.id] = routeKey(ent);
   updateRouteSaveRow();
 }
+// Unreal (in the editor) reports routeDirty itself: the route differs from the one in the level.
+// Without it (packaged generator, mock) the route is compared with the last saved scenario file.
 function routeDirty(id) {
-  if (!savedRoutes || !scenario) return false;
+  if (!scenario) return false;
   const ent = (scenario.entities || []).find((x) => x.id === id);
-  return !!ent && savedRoutes[id] !== routeKey(ent);
+  if (!ent) return false;
+  if (typeof ent.routeDirty === "boolean") return ent.routeDirty;
+  return !!savedRoutes && savedRoutes[id] !== routeKey(ent);
 }
 function updateRouteSaveRow() {
   const dirty = (scenario && scenario.entities || []).filter((x) => routeDirty(x.id)).map((x) => x.id);
@@ -562,7 +567,12 @@ function updateRouteSaveRow() {
     ? I18N.t("sel.routeDirty", "Route changed, not saved") + (dirty.length > 1 || dirty[0] !== selected ? ": " + dirty.join(", ") : "")
     : "";
 }
-$("saveRoute").onclick = () => send("scenario.save", { name: $("saveName").value });
+$("saveRoute").onclick = () => {
+  const dirty = ((scenario && scenario.entities) || []).filter((x) => routeDirty(x.id));
+  const inLevel = dirty.filter((x) => typeof x.routeDirty === "boolean");
+  inLevel.forEach((x) => send("route.commit", { entityId: x.id }));
+  if (inLevel.length < dirty.length) send("scenario.save", { name: $("saveName").value });
+};
 
 function fillFiles(names) {
   const sel = $("files");

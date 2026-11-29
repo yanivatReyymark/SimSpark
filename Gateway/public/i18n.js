@@ -16,7 +16,7 @@
     "top.logout": ["Log out", "יציאה"],
     "sel.routeDirty": ["Route changed, not saved", "הנתיב שונה ולא נשמר"],
     "sel.saveRoute": ["Save route", "שמירת נתיב"],
-    "sel.saveRouteTip": ["Save the scenario file (name in Scenario management) with the routes as they are now", "שמירת קובץ התרחיש (בשם שבניהול תרחישים) עם הנתיבים כפי שהם עכשיו"],
+    "sel.saveRouteTip": ["Keep the changed routes in the Unreal level (saved when Play stops); entities that are not in the level go to the scenario file", "שמירת הנתיבים ששונו בתוך הרמה של Unreal (נשמרת כשעוצרים את Play); ישויות שאינן חלק מהרמה נשמרות לקובץ התרחיש"],
     "map.src3dTip": ["3D view: drawn in the browser (WebGL) or streamed from Unreal", "תצוגת תלת-ממד: מצוירת בדפדפן (WebGL) או מוזרמת מ-Unreal"],
     "map.srcWebgl": ["WebGL", "WebGL"],
     "map.srcUnreal": ["Unreal", "Unreal"],

@@ -129,6 +129,7 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 | `route.move` | `entityId`, `index`, `lat`, `lon` | operator |
 | `route.remove` | `entityId`, `index` | operator |
 | `route.clear` | `entityId` | operator |
+| `route.commit` | `entityId` | operator — editor only: copies the route edited during Play into the level; the level is saved when Play stops. `scenario` messages carry `routeDirty` per entity while playing in the editor. |
 | `scenario.list` | — | viewer |
 | `scenario.save` | `name` | operator |
 | `scenario.load` | `name` | operator |

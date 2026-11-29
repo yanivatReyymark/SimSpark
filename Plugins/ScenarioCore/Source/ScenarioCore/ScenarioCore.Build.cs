@@ -10,5 +10,9 @@ public class ScenarioCore : ModuleRules
 
 		// run-control panel is built in C++ (no Widget Blueprint)
 		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "Slate", "SlateCore", "Json", "Sockets", "Networking", "Landscape" });
+
+		// route.commit writes a route edited during Play back into the level (editor only)
+		if (Target.bBuildEditor)
+			PrivateDependencyModuleNames.Add("UnrealEd");
 	}
 }
