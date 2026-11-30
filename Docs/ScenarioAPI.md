@@ -130,6 +130,7 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 | `route.remove` | `entityId`, `index` | operator |
 | `route.clear` | `entityId` | operator |
 | `route.commit` | `entityId` | operator — editor only: copies the route edited during Play into the level; the level is saved when Play stops. `scenario` messages carry `routeDirty` per entity while playing in the editor. |
+| `view.edit` | `entityId`, `addPoints` | operator — selection and "add points" for clicks in Unreal's own (streamed) picture |
 | `scenario.list` | — | viewer |
 | `scenario.save` | `name` | operator |
 | `scenario.load` | `name` | operator |
@@ -262,3 +263,8 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 2. ~~**Simulink**~~ — הוחלט: Simulink מתחבר ישירות לסימולטור Unreal שלו, והסימולטור הוא המשתתף בפס. הפס נשאר Unreal ⇄ Unreal (ועוד אורקסטרטור ומקליט), והקידוד הבינארי לא צריך להתאים ל-Simulink.
 3. **אבטחה ברשת הסגורה**: האם צריך הצפנה בשער גם ברשת הפנימית, והאם הפס צריך אימות.
 4. **בעלות על ישויות של UUT**: האם המחולל צריך להיות מסוגל לשלוח פקודות לישויות של UUT (למשל להציב אותן בנקודת התחלה), או שהן תמיד בשליטת הסימולטור שלהן.
+
+
+### `view` (generator → clients, while the web shows Unreal's picture)
+
+About 10 times a second when it changes: `cam` {lat, lon, alt}, `footprint` (4 ground corners: near left, near right, far right, far left; a corner above the horizon ends 2 km out), `viewW`, `viewH`, `hfovDeg`, and `labels` [{id, x, y, dist}] — where each entity's name goes, x/y from 0 to 1 of the viewport. In this mode Unreal does not draw its own name labels; the web draws them over the video.

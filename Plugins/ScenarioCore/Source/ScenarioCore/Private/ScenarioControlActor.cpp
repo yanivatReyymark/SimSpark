@@ -13,6 +13,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "ScenarioGhostActor.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "RealscapeGeoLibrary.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -86,8 +89,9 @@ void AScenarioControlActor::UpdateLabels()
 	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager : nullptr;
 
 	// who should have a label, and its text
+	// in stream mode the web draws the names over the picture itself (see MakeViewJson)
 	TMap<AActor*, FString> Wanted;
-	if (bShowEntityLabels && Camera)
+	if (bShowEntityLabels && Camera && !bStreamMode)
 	{
 		if (UScenarioClockSubsystem* Clock = GetClock())
 		{
@@ -215,6 +219,111 @@ void AScenarioControlActor::SetNavMeshVisible(bool bVisible)
 void AScenarioControlActor::SetRouteEditMode(bool bEnable)
 {
 	bRouteEditMode = bEnable;
+}
+
+TSharedPtr<FJsonObject> AScenarioControlActor::MakeViewJson() const
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? UGameplayStatics::GetPlayerController(World, 0) : nullptr;
+	APlayerCameraManager* Camera = PC ? PC->PlayerCameraManager : nullptr;
+	int32 ViewW = 0, ViewH = 0;
+	if (!Camera)
+		return nullptr;
+	PC->GetViewportSize(ViewW, ViewH);
+	if (ViewW <= 0 || ViewH <= 0)
+		return nullptr;
+
+	auto GeoJson = [this](const FVector& WorldPoint) -> TSharedPtr<FJsonObject>
+	{
+		double Lat, Lon, Alt;
+		if (!URealscapeGeoLibrary::WorldToGeo(this, WorldPoint, Lat, Lon, Alt))
+			return nullptr;
+		TSharedPtr<FJsonObject> G = MakeShared<FJsonObject>();
+		G->SetNumberField(TEXT("lat"), Lat);
+		G->SetNumberField(TEXT("lon"), Lon);
+		G->SetNumberField(TEXT("alt"), Alt);
+		return G;
+	};
+
+	const FVector CamLoc = Camera->GetCameraLocation();
+	TSharedPtr<FJsonObject> CamGeo = GeoJson(CamLoc);
+	if (!CamGeo.IsValid())
+		return nullptr;
+
+	TSharedPtr<FJsonObject> View = MakeShared<FJsonObject>();
+	View->SetObjectField(TEXT("cam"), CamGeo);
+	View->SetNumberField(TEXT("viewW"), ViewW);
+	View->SetNumberField(TEXT("viewH"), ViewH);
+	View->SetNumberField(TEXT("hfovDeg"), Camera->GetFOVAngle());
+
+	// footprint: rays through the viewport corners, to the terrain; a ray above the horizon (or that
+	// misses) ends 2 km out, at the camera's ground level
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ScenarioViewFootprint), /*bTraceComplex=*/false, this);
+	if (APawn* Pawn = PC->GetPawn())
+		Params.AddIgnoredActor(Pawn);
+	const double MaxDist = 200000.0; // cm
+	const FVector2D Corners[4] = { { 0.0, double(ViewH) }, { double(ViewW), double(ViewH) }, { double(ViewW), 0.0 }, { 0.0, 0.0 } };
+	FVector Ground[4];
+	double GroundZ = CamLoc.Z - 2000.0;
+	{
+		FHitResult Down;
+		if (World->LineTraceSingleByChannel(Down, CamLoc, CamLoc - FVector(0, 0, 1000000.0), ECC_Visibility, Params))
+			GroundZ = Down.ImpactPoint.Z;
+	}
+	TArray<TSharedPtr<FJsonValue>> Footprint;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FVector Origin, Dir;
+		if (!PC->DeprojectScreenPositionToWorld(Corners[i].X, Corners[i].Y, Origin, Dir))
+			return View;
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * MaxDist, ECC_Visibility, Params))
+			Ground[i] = Hit.ImpactPoint;
+		else
+		{
+			FVector Flat(Dir.X, Dir.Y, 0.0);
+			if (!Flat.Normalize())
+				Flat = FVector(1, 0, 0);
+			Ground[i] = FVector(Origin.X, Origin.Y, GroundZ) + Flat * MaxDist;
+		}
+		if (const TSharedPtr<FJsonObject> G = GeoJson(Ground[i]))
+			Footprint.Add(MakeShared<FJsonValueObject>(G));
+	}
+	if (Footprint.Num() == 4)
+		View->SetArrayField(TEXT("footprint"), Footprint);
+
+	// names: above each entity (local and ghosts), where it is on screen
+	TArray<TPair<AActor*, FString>> Targets;
+	if (const UScenarioClockSubsystem* Clock = GetClock())
+		for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+			if (Entity && Entity->GetOwner())
+				Targets.Emplace(Entity->GetOwner(), Entity->GetResolvedEntityId());
+	for (TActorIterator<AScenarioGhostActor> It(World); It; ++It)
+		Targets.Emplace(*It, It->GetEntityId());
+
+	TArray<TSharedPtr<FJsonValue>> LabelsJson;
+	const FVector Forward = Camera->GetCameraRotation().Vector();
+	for (const TPair<AActor*, FString>& Target : Targets)
+	{
+		FVector Origin, Extent;
+		Target.Key->GetActorBounds(/*bOnlyCollidingComponents=*/false, Origin, Extent);
+		const FVector At(Origin.X, Origin.Y, Origin.Z + Extent.Z + 60.0);
+		if (FVector::DotProduct(At - CamLoc, Forward) <= 0.0)
+			continue; // behind the camera
+		FVector2D Screen;
+		if (!PC->ProjectWorldLocationToScreen(At, Screen, /*bPlayerViewportRelative=*/true))
+			continue;
+		if (Screen.X < 0 || Screen.Y < 0 || Screen.X > ViewW || Screen.Y > ViewH)
+			continue;
+		TSharedPtr<FJsonObject> L = MakeShared<FJsonObject>();
+		L->SetStringField(TEXT("id"), Target.Value);
+		L->SetNumberField(TEXT("x"), FMath::RoundToDouble(Screen.X / ViewW * 10000.0) / 10000.0);
+		L->SetNumberField(TEXT("y"), FMath::RoundToDouble(Screen.Y / ViewH * 10000.0) / 10000.0);
+		L->SetNumberField(TEXT("dist"), FMath::RoundToDouble(FVector::Dist(CamLoc, At) / 100.0));
+		LabelsJson.Add(MakeShared<FJsonValueObject>(L));
+	}
+	View->SetArrayField(TEXT("labels"), LabelsJson);
+	return View;
 }
 
 namespace

@@ -306,6 +306,27 @@ void UScenarioApiSubsystem::Tick(float DeltaTime)
 		}
 	}
 
+	// the Unreal camera, its footprint and the names' screen positions, while the web shows the picture
+	if (Now >= NextViewTime)
+	{
+		NextViewTime = Now + 0.1;
+		for (TActorIterator<AScenarioControlActor> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsStreamMode() || !HasReadyClients())
+				break;
+			if (const TSharedPtr<FJsonObject> View = It->MakeViewJson())
+			{
+				const FString Text = ScenarioApi_ToString(View);
+				if (Text != LastViewText)
+				{
+					LastViewText = Text;
+					BroadcastEnvelope(TEXT("view"), View);
+				}
+			}
+			break;
+		}
+	}
+
 	if (Now >= NextStateTime)
 	{
 		const UScenarioClockSubsystem* Clock = GetClock();
@@ -613,6 +634,33 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 
 	// The web shows this screen as a video (Pixel Streaming, step 3.7): hide the Unreal panel and
 	// the engine's on-screen messages while it does, since the web has its own panels.
+	// selection and "add points" for clicks in Unreal's own picture (the web shows it streamed)
+	if (Type == TEXT("view.edit"))
+	{
+		if (!Requires(TEXT("operator"), Error))
+			return Error;
+		FString EntityId;
+		bool bAdd = false;
+		Body->TryGetStringField(TEXT("entityId"), EntityId);
+		Body->TryGetBoolField(TEXT("addPoints"), bAdd);
+		UScenarioEntityComponent* Entity = EntityId.IsEmpty() ? nullptr : FindEntity(EntityId);
+		if (!EntityId.IsEmpty() && !Entity)
+			return FString::Printf(TEXT("unknown entityId '%s'"), *EntityId);
+		int32 Count = 0;
+		for (TActorIterator<AScenarioControlActor> It(GetWorld()); It; ++It)
+		{
+			if (Entity)
+				It->SelectEntity(Entity);
+			It->SetRouteEditMode(bAdd && Entity != nullptr);
+			++Count;
+		}
+		if (Count == 0)
+			return TEXT("no ScenarioControlActor in the level");
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetBoolField(TEXT("addPoints"), bAdd && Entity != nullptr);
+		return FString();
+	}
+
 	if (Type == TEXT("view.streamMode"))
 	{
 		bool bOn = true;

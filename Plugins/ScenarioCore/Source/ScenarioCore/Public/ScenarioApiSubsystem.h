@@ -101,6 +101,8 @@ private:
 	FString OperatorToken;
 	double NextStateTime = 0.0;
 	double NextSignatureCheck = 0.0;
+	double NextViewTime = 0.0;
+	FString LastViewText;
 	FString LastSignature;
 	EScenarioRunState LastRunState = EScenarioRunState::Stopped;
 	float LastTimeScale = 1.f;

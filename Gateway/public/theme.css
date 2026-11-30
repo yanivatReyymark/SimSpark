@@ -89,6 +89,10 @@ body.shell { background: var(--c-bg); color: var(--c-text); font-family: var(--f
 /* Unreal 3D view (Pixel Streaming): the player page in a frame under the panels */
 .shell .view-ue { background: #05080c; }
 .shell .view-ue iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.shell .view-ue-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.shell .view-ue-labels span { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font: 600 13px/1.2 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; }
+.shell .view-ue-labels span.sel { color: #ffd75a; }
+.shell .view-ue-labels span.foreign { color: #dca8ff; }
 .shell .view-ue-msg { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); max-width: 520px; padding: 14px 18px; border-radius: var(--radius-sm); background: rgba(var(--c-glass), .85); border: 1px solid var(--c-border); color: var(--c-text); text-align: center; cursor: pointer; line-height: 1.5; }
 .shell .src3d { display: none; }
 body.in3d .src3d { display: inline-block; }

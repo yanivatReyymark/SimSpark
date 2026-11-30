@@ -104,9 +104,56 @@ function setUeStreamMode(on) {
 }
 window.addEventListener("beforeunload", () => setUeStreamMode(false));
 
+// Clicks in the Unreal picture go to Unreal itself: tell it the selected entity and whether
+// "add points" is on, so a click on the terrain there adds a point to that entity's route.
+let ueEditSent = "";
+function sendUeEdit() {
+  const on = in3d && src3d === "unreal";
+  const body = { entityId: selected || "", addPoints: on && mapView.mode === "add" };
+  const key = on ? JSON.stringify(body) : "";
+  if (key === ueEditSent || !ws || ws.readyState !== WebSocket.OPEN || !canOperate()) return;
+  if (!on && !ueEditSent) return;
+  ueEditSent = key;
+  send("view.edit", on ? body : { entityId: selected || "", addPoints: false });
+}
+
+// "view" from Unreal (while streaming): its camera and footprint for the minimap, and the names'
+// positions on its picture, drawn here over the video.
+function applyUeView(v) {
+  if (!(in3d && src3d === "unreal")) return;
+  mapView.setViewMarker(v.cam && v.footprint ? { cam: v.cam, footprint: v.footprint } : null);
+  const box = $("viewUeLabels");
+  const frame = $("viewUe").querySelector("iframe");
+  let area = $("viewUe").getBoundingClientRect();
+  const outer = area;
+  try {
+    // the player keeps the picture's aspect inside the frame: place the names on the video itself
+    const video = frame && frame.contentDocument && frame.contentDocument.querySelector("video");
+    if (video) {
+      const r = video.getBoundingClientRect(), f = frame.getBoundingClientRect();
+      const vw = video.videoWidth || v.viewW, vh = video.videoHeight || v.viewH;
+      const s = Math.min(r.width / vw, r.height / vh);
+      area = { left: f.left + r.left + (r.width - vw * s) / 2, top: f.top + r.top + (r.height - vh * s) / 2, width: vw * s, height: vh * s };
+    }
+  } catch (e) { /* frame not ready */ }
+  const spans = [];
+  for (const l of v.labels || []) {
+    const e = entities[l.id] || {};
+    const span = document.createElement("span");
+    span.textContent = e.foreign ? `${l.id} (${e.ownerId || "foreign"})` : l.id;
+    span.className = l.id === selected ? "sel" : e.foreign ? "foreign" : "";
+    span.style.left = `${area.left - outer.left + l.x * area.width}px`;
+    span.style.top = `${area.top - outer.top + l.y * area.height - 4}px`;
+    spans.push(span);
+  }
+  box.replaceChildren(...spans);
+}
+
 async function apply3dSource() {
   const ue = in3d && src3d === "unreal";
   setUeStreamMode(ue);
+  sendUeEdit();
+  if (!ue) $("viewUeLabels").replaceChildren();
   if (view3d) view3d.show(in3d && !ue);
   document.body.classList.toggle("in3d-ue", ue);
   $("viewUe").hidden = !ue;
@@ -176,6 +223,7 @@ $("follow").onchange = (e) => mapView.setFollow(e.target.checked);
 function setMode(mode) {
   mapView.setMode(mode);
   if (view3d) view3d.setMode(mode);
+  sendUeEdit();
   $("modePan").classList.toggle("on", mode === "pan");
   $("modeAdd").classList.toggle("on", mode === "add");
   $("calibPick").classList.toggle("on", mode === "calibrate");
@@ -412,6 +460,8 @@ function handle(msg) {
       else renderRoute();
       ueStreamMode = false; // a (re)started generator starts with its panel shown
       setUeStreamMode(in3d && src3d === "unreal");
+      ueEditSent = "";
+      sendUeEdit();
       break;
     case "state":
       if ($("showState").checked) log("in", "← state " + JSON.stringify(b.clock));
@@ -422,6 +472,9 @@ function handle(msg) {
       if (!savedRoutes) snapshotRoutes(); // first scenario after connecting / loading = the saved one
       views((v) => v.setScenario(scenario));
       renderRoute();
+      break;
+    case "view":
+      applyUeView(b);
       break;
     case "event":
       log("ev", `← ${b.type} ${b.entityId || ""} ${b.data && Object.keys(b.data).length ? JSON.stringify(b.data) : ""}`);
@@ -492,6 +545,7 @@ function select(id) {
   $("entitySel").value = id;
   document.querySelectorAll("#entities tbody tr").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id));
   views((v) => v.setSelected(id));
+  sendUeEdit();
   syncControls(true);
   renderRoute();
   window.dispatchEvent(new CustomEvent("simspark:select", { detail: id }));

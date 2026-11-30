@@ -10,7 +10,7 @@ const { acceptUpgrade } = require('../lib/ws');
 function startMockGenerator(port = 7780, { token = '' } = {}) {
   const received = [];
   const clients = new Set();
-  let state = 'Stopped', simTime = 0, timeScale = 1;
+  let state = 'Stopped', simTime = 0, timeScale = 1, streamMode = false;
   const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, route: [{ lat: 32.555, lon: 35.033 }] };
 
   const scenarioDoc = () => ({
@@ -67,7 +67,10 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           return broadcast(envelope('scenario', scenarioDoc()));
         case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
         case 'scenario.save': return ack({ message: `Saved ${b.name}` });
-        case 'view.streamMode': return ack({ on: b.on !== false });
+        case 'view.streamMode':
+          streamMode = b.on !== false;
+          return ack({ on: streamMode });
+        case 'view.edit': return ack({ addPoints: !!b.addPoints && !!b.entityId });
         default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));
       }
     });
@@ -83,6 +86,13 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
       entity.lon += (entity.cruise * 0.1 * timeScale) / 94000;
     }
     broadcast(envelope('state', { clock: clock(), entities: [entityState()] }));
+    // like Unreal while its picture is streamed: camera, footprint and where the names are on screen
+    if (streamMode)
+      broadcast(envelope('view', {
+        cam: { lat: 32.553, lon: 35.031, alt: 220 }, viewW: 1280, viewH: 720, hfovDeg: 90,
+        footprint: [{ lat: 32.5535, lon: 35.0315 }, { lat: 32.5535, lon: 35.0325 }, { lat: 32.556, lon: 35.035 }, { lat: 32.556, lon: 35.029 }],
+        labels: [{ id: entity.id, x: 0.5, y: 0.4, dist: 120 }],
+      }));
   }, 100);
 
   return new Promise((resolve) =>

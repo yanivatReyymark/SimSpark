@@ -13,6 +13,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UUserWidget;
 class UTextRenderComponent;
+class FJsonObject;
 enum class ESlateVisibility : uint8;
 
 /**
@@ -52,6 +53,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Scenario")
 	bool IsRouteEditMode() const { return bRouteEditMode; }
+
+	/**
+	 * What the web needs to draw over the streamed picture and on its minimap: the camera (lat/lon/alt),
+	 * its footprint on the ground (4 corners: near left, near right, far right, far left) and where each
+	 * entity's name goes on screen (x, y from 0 to 1 of the viewport). Null without a player camera.
+	 */
+	TSharedPtr<FJsonObject> MakeViewJson() const;
 
 	/**
 	 * Per-frame work: auto-select, route clicks, route drawing. Runs at most once per

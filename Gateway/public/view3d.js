@@ -645,7 +645,21 @@ export class View3D {
       if (this.opt.onCamera) {
         const ahead = hit || cam.position.clone().add(fwd.clone().setY(0).normalize().multiplyScalar(120));
         const tg = this.frame.toLatLon(ahead.x, -ahead.z);
-        this.opt.onCamera({ cam: { lat: g.lat, lon: g.lon }, target: { lat: tg.lat, lon: tg.lon }, fovDeg: cam.fov * cam.aspect });
+        // footprint on the ground: the 4 screen corners; a corner above the horizon ends 2 km out
+        const fwdFlat = fwd.clone().setY(0);
+        if (fwdFlat.lengthSq() < 1e-6) fwdFlat.set(0, 0, -1);
+        fwdFlat.normalize();
+        const footprint = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+          let p = this._raycastGround(new THREE.Vector2(x, y));
+          if (!p || p.distanceTo(cam.position) > 2000) {
+            const dir = new THREE.Vector3(x, y, 0.5).unproject(cam).sub(cam.position).setY(0);
+            if (dir.lengthSq() < 1e-6) dir.copy(fwdFlat);
+            p = cam.position.clone().add(dir.normalize().multiplyScalar(2000));
+          }
+          const q = this.frame.toLatLon(p.x, -p.z);
+          return { lat: q.lat, lon: q.lon };
+        });
+        this.opt.onCamera({ cam: { lat: g.lat, lon: g.lon }, target: { lat: tg.lat, lon: tg.lon }, fovDeg: cam.fov * cam.aspect, footprint });
       }
     }
   }

@@ -171,6 +171,7 @@
 
     _drawViewMarker() {
       const m = this.viewMarker;
+      if (m && m.cam && Array.isArray(m.footprint) && m.footprint.length === 4) return this._drawFootprint(m);
       if (!m || !m.cam || !m.target) return;
       const ctx = this.ctx;
       const c = this.toScreen(this.geoToPixel(m.cam.lat, m.cam.lon));
@@ -192,6 +193,37 @@
       ctx.arc(c.x, c.y, 4, 0, Math.PI * 2);
       ctx.fillStyle = "#fff";
       ctx.fill();
+      ctx.restore();
+    }
+
+    /** Camera position and what it sees on the ground (trapezoid: near left, near right, far right, far left). */
+    _drawFootprint(m) {
+      const ctx = this.ctx;
+      const c = this.toScreen(this.geoToPixel(m.cam.lat, m.cam.lon));
+      const q = m.footprint.map((g) => this.toScreen(this.geoToPixel(g.lat, g.lon)));
+      ctx.save();
+      ctx.beginPath();
+      q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,0.14)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.95)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // sight lines from the camera to the near corners
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(255,255,255,0.6)";
+      ctx.beginPath();
+      ctx.moveTo(q[0].x, q[0].y); ctx.lineTo(c.x, c.y); ctx.lineTo(q[1].x, q[1].y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 1;
+      ctx.stroke();
       ctx.restore();
     }
 
