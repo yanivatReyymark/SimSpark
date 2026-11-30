@@ -513,10 +513,19 @@ function renderRoute() {
   const ent = scenario && (scenario.entities || []).find((x) => x.id === selected);
   if (!ent) return;
   const op = canOperate();
+  const base = baselineRoute(ent); // null: nothing to compare with
+  const same = (a, b) => !!a && !!b && a.lat.toFixed(7) === b.lat.toFixed(7) && a.lon.toFixed(7) === b.lon.toFixed(7);
   ent.route.forEach((p, i) => {
     const tr = document.createElement("tr");
     const num = document.createElement("td");
-    num.textContent = i + 1;
+    const changed = !!base && !same(p, base[i]);
+    num.textContent = changed ? `${i + 1} *` : i + 1;
+    if (changed) {
+      tr.className = "changed";
+      num.title = base[i]
+        ? I18N.t("sel.pointWas", "Saved position") + `: ${base[i].lat.toFixed(7)}, ${base[i].lon.toFixed(7)}`
+        : I18N.t("sel.pointNew", "New point, not saved");
+    }
     const lat = Object.assign(document.createElement("input"), { className: "num op", value: p.lat.toFixed(7), disabled: !op });
     const lon = Object.assign(document.createElement("input"), { className: "num op", value: p.lon.toFixed(7), disabled: !op });
     const commit = () => {
@@ -537,6 +546,14 @@ function renderRoute() {
     tr.append(num, tdLat, tdLon, tdBtn);
     tbody.appendChild(tr);
   });
+  if (base && base.length > ent.route.length) {
+    const tr = document.createElement("tr");
+    tr.className = "changed";
+    const td = Object.assign(document.createElement("td"), { colSpan: 4 });
+    td.textContent = I18N.t("sel.pointsRemoved", "Points removed, not saved") + ": " + (base.length - ent.route.length);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
   updateRouteSaveRow();
 }
 
@@ -544,12 +561,19 @@ function renderRoute() {
 // Unsaved route changes: a route edited here or in Unreal (dragging a point) is kept in the running
 // scenario only until it is saved to the scenario file.
 
-let savedRoutes = null; // entityId -> route as saved (null: take the next scenario message)
+let savedRoutes = null; // entityId -> {key, route} as saved (null: take the next scenario message)
 const routeKey = (ent) => JSON.stringify([ent.loopRoute ? 1 : 0, ...(ent.route || []).map((p) => [p.lat.toFixed(7), p.lon.toFixed(7)])]);
 function snapshotRoutes() {
   savedRoutes = {};
-  for (const ent of (scenario && scenario.entities) || []) savedRoutes[ent.id] = routeKey(ent);
-  updateRouteSaveRow();
+  for (const ent of (scenario && scenario.entities) || [])
+    savedRoutes[ent.id] = { key: routeKey(ent), route: (ent.route || []).map((p) => ({ lat: p.lat, lon: p.lon })) };
+  renderRoute(); // also updates the save row
+}
+/** The route to compare points with: the level's (from Unreal) or the last saved file's. */
+function baselineRoute(ent) {
+  if (typeof ent.routeDirty === "boolean") return ent.routeDirty ? ent.levelRoute || [] : null;
+  const saved = savedRoutes && savedRoutes[ent.id];
+  return saved && saved.key !== routeKey(ent) ? saved.route : null;
 }
 // Unreal (in the editor) reports routeDirty itself: the route differs from the one in the level.
 // Without it (packaged generator, mock) the route is compared with the last saved scenario file.
@@ -558,7 +582,7 @@ function routeDirty(id) {
   const ent = (scenario.entities || []).find((x) => x.id === id);
   if (!ent) return false;
   if (typeof ent.routeDirty === "boolean") return ent.routeDirty;
-  return !!savedRoutes && savedRoutes[id] !== routeKey(ent);
+  return !!savedRoutes && (!savedRoutes[id] || savedRoutes[id].key !== routeKey(ent));
 }
 function updateRouteSaveRow() {
   const dirty = (scenario && scenario.entities || []).filter((x) => routeDirty(x.id)).map((x) => x.id);

@@ -122,11 +122,14 @@ namespace
 	}
 
 	/** true/false: the Play route differs from the level's; unset when there is no level to compare with. */
-	TOptional<bool> ScenarioApi_RouteDirty(const UScenarioEntityComponent* PlayEntity)
+	TOptional<bool> ScenarioApi_RouteDirty(const UScenarioEntityComponent* PlayEntity, TArray<FScenarioGeoPoint>& OutLevelRoute)
 	{
 #if WITH_EDITOR
 		if (const UScenarioEntityComponent* EditorEntity = ScenarioApi_EditorCounterpart(PlayEntity))
+		{
+			OutLevelRoute = EditorEntity->Route;
 			return ScenarioApi_RouteKey(EditorEntity) != ScenarioApi_RouteKey(PlayEntity);
+		}
 #endif
 		return TOptional<bool>();
 	}
@@ -826,9 +829,24 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 				continue;
 			if (const UScenarioEntityComponent* Entity = FindEntity(Id))
 			{
-				const TOptional<bool> Dirty = ScenarioApi_RouteDirty(Entity);
+				TArray<FScenarioGeoPoint> LevelRoute;
+				const TOptional<bool> Dirty = ScenarioApi_RouteDirty(Entity, LevelRoute);
 				if (Dirty.IsSet())
+				{
 					E->SetBoolField(TEXT("routeDirty"), Dirty.GetValue());
+					if (Dirty.GetValue()) // the route as kept in the level, so changed points can be marked
+					{
+						TArray<TSharedPtr<FJsonValue>> Points;
+						for (const FScenarioGeoPoint& Point : LevelRoute)
+						{
+							TSharedPtr<FJsonObject> P = MakeShared<FJsonObject>();
+							P->SetNumberField(TEXT("lat"), Point.Lat);
+							P->SetNumberField(TEXT("lon"), Point.Lon);
+							Points.Add(MakeShared<FJsonValueObject>(P));
+						}
+						E->SetArrayField(TEXT("levelRoute"), Points);
+					}
+				}
 			}
 		}
 	}

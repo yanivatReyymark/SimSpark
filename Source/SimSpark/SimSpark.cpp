@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "HAL/IConsoleManager.h"
 #include "IPixelStreaming2Module.h"
 #include "IPixelStreaming2Streamer.h"
 #include "IPixelStreaming2InputHandler.h"
@@ -84,6 +85,7 @@ private:
 			return true;
 
 		HandledWorld = Play;
+		CapFrameRate();
 #if !WITH_EDITOR
 		(void)bInEditor;
 #endif
@@ -145,12 +147,42 @@ private:
 		}
 		bStartedForPlay = false;
 		bStartedEditorStream = false;
+		RestoreFrameRate();
+	}
+
+	// The laptop GPU renders the editor, Play and the video encoder (NVENC) together; uncapped it ran
+	// past Windows' 2 s GPU watchdog (DXGI_ERROR_DEVICE_HUNG while encoding). While streaming, cap
+	// the frame rate: 30 by default, -SimSparkStreamFps=N to change, 0 = no cap.
+	void CapFrameRate()
+	{
+		int32 Fps = 30;
+		FParse::Value(FCommandLine::Get(), TEXT("SimSparkStreamFps="), Fps);
+		IConsoleVariable* MaxFps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+		if (!MaxFps || Fps <= 0 || bFrameRateCapped)
+			return;
+		PreviousMaxFps = MaxFps->GetFloat();
+		if (PreviousMaxFps > 0.f && PreviousMaxFps <= Fps)
+			return;
+		MaxFps->Set(static_cast<float>(Fps), ECVF_SetByCode);
+		bFrameRateCapped = true;
+		UE_LOG(LogTemp, Log, TEXT("SimSpark: frame rate capped at %d while streaming"), Fps);
+	}
+
+	void RestoreFrameRate()
+	{
+		if (!bFrameRateCapped)
+			return;
+		if (IConsoleVariable* MaxFps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
+			MaxFps->Set(PreviousMaxFps, ECVF_SetByCode);
+		bFrameRateCapped = false;
 	}
 
 	FTSTicker::FDelegateHandle TickHandle;
 	TWeakObjectPtr<UWorld> HandledWorld;
 	bool bStartedForPlay = false;
 	bool bStartedEditorStream = false;
+	bool bFrameRateCapped = false;
+	float PreviousMaxFps = 0.f;
 };
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FSimSparkModule, SimSpark, "SimSpark");

@@ -239,5 +239,8 @@ body.rtl .entity-card, body.rtl .wp-editor { direction: rtl; }
 
 /* unsaved route changes (selected entity panel) */
 .shell .warn { color: var(--c-warn); }
+#route tr.changed td:first-child { color: var(--c-warn); font-weight: 700; white-space: nowrap; }
+#route tr.changed input { border-color: var(--c-warn); }
+#route tr.changed td[colspan] { color: var(--c-warn); }
 .shell .route-save { align-items: center; gap: 8px; flex-wrap: wrap; }
 .shell .route-save .warn { flex: 1; min-width: 120px; }

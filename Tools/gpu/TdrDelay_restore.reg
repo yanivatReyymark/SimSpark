@@ -1,0 +1,7 @@
+Windows Registry Editor Version 5.00
+
+; Back to the Windows defaults (2 s / 5 s). Restart Windows afterwards.
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers]
+"TdrDelay"=-
+"TdrDdiDelay"=-

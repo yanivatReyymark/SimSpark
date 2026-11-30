@@ -1,0 +1,53 @@
+'use strict';
+// Unsaved route marks in the selected-entity panel, against the mock generator (file-based baseline).
+//   NODE_PATH=$(npm root -g) node tools/route-test.js
+const fs = require('fs'), os = require('os'), path = require('path');
+const gwDir = path.join(__dirname, '..');
+const { Gateway } = require(gwDir + '/server');
+const { startMockGenerator } = require(gwDir + '/tools/mock-generator');
+const { chromium } = require('playwright');
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gwrt-'));
+  const gen = await startMockGenerator(17792, { token: 't' });
+  const config = { file: path.join(dir, 'config.json'), listen: { host: '127.0.0.1', port: 18492 }, tls: {}, generator: { url: 'ws://127.0.0.1:17792/scenario', token: 't' }, dataDir: path.join(dir, 'data'), sessionHours: 1 };
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  const gw = new Gateway(config);
+  gw.auth.setUser('op', 'pw123456', 'operator');
+  await gw.start();
+  let fails = 0;
+  const ok = (name, cond) => { console.log((cond ? 'PASS ' : 'FAIL ') + name); if (!cond) fails++; };
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+  await page.goto('http://127.0.0.1:18492/login.html');
+  await page.fill('#name', 'op');
+  await page.fill('input[type=password]', 'pw123456');
+  await page.press('#password', 'Enter');
+  await page.waitForTimeout(3000);
+  const rows = () => page.$$eval('#route tbody tr', (trs) => trs.map((t) => ({ n: t.cells[0].textContent, changed: t.classList.contains('changed') })));
+  const before = await rows();
+  ok('route shown, nothing marked: ' + JSON.stringify(before), before.length >= 1 && before.every((r) => !r.changed));
+  ok('save row hidden', await page.$eval('#routeSaveRow', (e) => e.hidden));
+  const id = await page.evaluate(() => document.querySelector('#entities tr.sel, #entities tbody tr')?.dataset.id);
+  // move point 2 the way Unreal's drag does (route.move -> new scenario message)
+  const input = (await page.$$('#route tbody tr'))[0].$('input');
+  const lat = await (await input).inputValue();
+  await (await input).fill((parseFloat(lat) + 0.0005).toFixed(7));
+  await (await input).dispatchEvent('change');
+  await page.waitForTimeout(1500);
+  const after = await rows();
+  ok('only point 1 marked: ' + JSON.stringify(after), after[0].changed && after[0].n.includes('*') && after.filter((r) => r.changed).length === 1);
+  ok('save row shown', !(await page.$eval('#routeSaveRow', (e) => e.hidden)));
+  await page.click('#saveRoute');
+  await page.waitForTimeout(1500);
+  const saved = await rows();
+  ok('after save nothing marked: ' + JSON.stringify(saved), saved.every((r) => !r.changed));
+  ok('scenario.save sent', gen.received.some((m) => m.type === 'scenario.save'));
+  await page.screenshot({ path: '/tmp/route-test.png' });
+  await browser.close();
+  await gw.stop?.();
+  gen.close?.();
+  console.log(fails ? `${fails} FAILED` : 'route: all checks passed');
+  process.exit(fails ? 1 : 0);
+})();

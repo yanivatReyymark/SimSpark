@@ -1,0 +1,9 @@
+Windows Registry Editor Version 5.00
+
+; SimSpark: give the GPU 10 s (instead of 2 s) before Windows resets it (TDR).
+; Unreal + Pixel Streaming on a laptop GPU can exceed 2 s on a heavy frame -> "GPU Crashed or D3D Device Removed".
+; Run as administrator, then restart Windows. To undo: TdrDelay_restore.reg
+
+[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers]
+"TdrDelay"=dword:0000000a
+"TdrDdiDelay"=dword:00000014
