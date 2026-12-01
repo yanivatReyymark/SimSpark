@@ -145,7 +145,10 @@ class Gateway {
       this.listener = listener;
     }
 
+    let retries = 0;
     listener.on('error', (err) => {
+      // a gateway restarting itself: the old one may still be letting go of the port
+      if (err.code === 'EADDRINUSE' && retries++ < 10) return void setTimeout(() => listener.listen(this.config.listen.port, this.config.listen.host), 500);
       console.log(`[gateway] cannot listen on port ${this.config.listen.port}: ${err.code === 'EADDRINUSE' ? 'already in use (another gateway running?)' : err.message}`);
       process.exitCode = 1;
     });
@@ -681,6 +684,7 @@ if (require.main === module) {
       } catch (_) {}
     });
     const shutdown = () => (gateway.stop(), process.exit(0));
+    watchOwnCode(gateway);
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
     // an unexpected error ends the process with a failure code, so the Windows task restarts it
@@ -689,6 +693,39 @@ if (require.main === module) {
       process.exit(1);
     });
   }
+}
+
+/**
+ * The gateway's own code (server.js, lib/*.js) changed on disk, e.g. after an update: start a fresh
+ * gateway from the new code and end this one, so nobody has to remember to restart it. Files under
+ * public/ are read on every request and need no restart. Off with SIMSPARK_NO_RELOAD=1.
+ */
+function watchOwnCode(gateway) {
+  if (process.env.SIMSPARK_NO_RELOAD === '1') return;
+  const files = () => [__filename, ...fs.readdirSync(path.join(__dirname, 'lib')).filter((f) => f.endsWith('.js')).map((f) => path.join(__dirname, 'lib', f))];
+  const stamp = () => {
+    try {
+      return files().map((f) => `${f}:${fs.statSync(f).mtimeMs}`).join('|');
+    } catch (_) {
+      return null;
+    }
+  };
+  let known = stamp(), seen = known, restarting = false;
+  const timer = setInterval(() => {
+    const now = stamp();
+    if (!now || restarting) return;
+    if (now !== seen) return void (seen = now); // still being written: wait for it to settle
+    if (now === known) return;
+    restarting = true;
+    console.log('[gateway] its code changed on disk - restarting with the new code');
+    gateway.stop();
+    setTimeout(() => {
+      const { spawn } = require('child_process');
+      spawn(process.execPath, [__filename], { cwd: process.cwd(), env: process.env, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      process.exit(0);
+    }, 800);
+  }, 2000);
+  timer.unref();
 }
 
 /** Copies console output, time-stamped, to config.logFile (default data/gateway.log), rotating at 5 MB. */

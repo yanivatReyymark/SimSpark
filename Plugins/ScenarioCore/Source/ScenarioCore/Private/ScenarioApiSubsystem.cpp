@@ -314,14 +314,23 @@ void UScenarioApiSubsystem::Tick(float DeltaTime)
 		{
 			if (!It->IsStreamMode() || !HasReadyClients())
 				break;
-			if (const TSharedPtr<FJsonObject> View = It->MakeViewJson())
+			const TSharedPtr<FJsonObject> View = It->MakeViewJson();
+			if (View.IsValid())
 			{
 				const FString Text = ScenarioApi_ToString(View);
 				if (Text != LastViewText)
 				{
+					if (LastViewText.IsEmpty())
+						UE_LOG(LogScenarioApi, Log, TEXT("sending the view to the web: %d name(s) on screen, footprint %s"),
+							View->HasField(TEXT("labels")) ? View->GetArrayField(TEXT("labels")).Num() : 0, View->HasField(TEXT("footprint")) ? TEXT("yes") : TEXT("no"));
 					LastViewText = Text;
 					BroadcastEnvelope(TEXT("view"), View);
 				}
+			}
+			else if (!bLoggedNoView)
+			{
+				bLoggedNoView = true;
+				UE_LOG(LogScenarioApi, Warning, TEXT("stream mode is on but there is no player camera / georeference to describe the view"));
 			}
 			break;
 		}

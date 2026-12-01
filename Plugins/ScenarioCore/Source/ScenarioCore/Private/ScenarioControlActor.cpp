@@ -484,6 +484,7 @@ void AScenarioControlActor::SetStreamMode(bool bOn)
 	if (bOn == bStreamMode)
 		return;
 	bStreamMode = bOn;
+	UE_LOG(LogTemp, Log, TEXT("ScenarioControlActor: stream mode %s (the web shows this picture)"), bOn ? TEXT("on") : TEXT("off"));
 	if (Panel)
 		Panel->SetVisibility(bOn ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 
