@@ -185,6 +185,38 @@ async function apply3dSource() {
   f.allow = "autoplay; fullscreen";
   $("viewUe").appendChild(f);
   f.focus();
+  watchUeKeyboard(f);
+}
+
+// Keep WASD working in the Unreal picture: the keyboard must be in the player frame here, and in the
+// Play viewport there. Clicking the picture (or moving into it) puts it in the frame; a click there
+// also asks Unreal to take the keyboard back if something else grabbed it, and to let go of keys
+// whose release got lost (the camera otherwise stops or keeps drifting).
+let ueKeyboardAt = 0;
+function ueKeyboard(releaseKeys) {
+  if (!releaseKeys) {
+    const now = Date.now();
+    if (now - ueKeyboardAt < 1500) return;
+    ueKeyboardAt = now;
+  }
+  send("view.keyboard", releaseKeys ? { releaseKeys: true } : {});
+}
+function watchUeKeyboard(f) {
+  const editing = () => {
+    const t = document.activeElement;
+    return t && t !== f && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA");
+  };
+  $("viewUe").onmouseenter = () => {
+    if (!editing()) f.focus();
+  };
+  f.addEventListener("load", () => {
+    try {
+      const w = f.contentWindow;
+      w.addEventListener("pointerdown", () => ueKeyboard(false), true);
+      // keys held while the keyboard left the picture never got their key-up in Unreal
+      w.addEventListener("blur", () => ueKeyboard(true));
+    } catch (e) { /* not reachable */ }
+  });
 }
 $("view3dBtn").onclick = () => toggle3D();
 window.addEventListener("keydown", (ev) => {

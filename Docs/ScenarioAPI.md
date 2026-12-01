@@ -130,6 +130,7 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 | `route.remove` | `entityId`, `index` | operator |
 | `route.clear` | `entityId` | operator |
 | `route.commit` | `entityId` | operator — editor only: copies the route edited during Play into the level; the level is saved when Play stops. `scenario` messages carry `routeDirty` per entity while playing in the editor. |
+| `view.keyboard` | `releaseKeys`? | viewer — give the keyboard back to the Play viewport (and release held keys) so WASD from the streamed picture works |
 | `view.edit` | `entityId`, `addPoints` | operator — selection and "add points" for clicks in Unreal's own (streamed) picture |
 | `scenario.list` | — | viewer |
 | `scenario.save` | `name` | operator |

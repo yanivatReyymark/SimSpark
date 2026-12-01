@@ -23,6 +23,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SViewport.h"
+
 #if WITH_EDITOR
 #include "Editor.h"
 #include "FileHelpers.h"
@@ -601,6 +605,32 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 	}
 
 	// ---- view (moves the camera on the generator's own screen, if it has one)
+	// WASD from the streamed picture reaches whatever has keyboard focus in Unreal. If something else
+	// took it (an editor panel, a dialog), or a key-up got lost on the way, the camera stops answering
+	// or keeps moving: give the keyboard back to the Play viewport and release all held keys.
+	if (Type == TEXT("view.keyboard"))
+	{
+		bool bRefocused = false;
+		UGameViewportClient* ViewportClient = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+		const TSharedPtr<SViewport> ViewportWidget = ViewportClient ? ViewportClient->GetGameViewportWidget() : nullptr;
+		if (FSlateApplication::IsInitialized() && ViewportWidget.IsValid() && !ViewportWidget->HasKeyboardFocus())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
+			bRefocused = true;
+		}
+		bool bRelease = false;
+		Body->TryGetBoolField(TEXT("releaseKeys"), bRelease);
+		if (bRefocused || bRelease)
+			for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+				if (APlayerController* PC = It->Get())
+					PC->FlushPressedKeys();
+		if (bRefocused)
+			UE_LOG(LogScenarioApi, Log, TEXT("keyboard focus given back to the Play viewport (web view)"));
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetBoolField(TEXT("refocused"), bRefocused);
+		return FString();
+	}
+
 	if (Type == TEXT("view.focus"))
 	{
 		AScenarioControlActor* Control = nullptr;

@@ -71,6 +71,7 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           streamMode = b.on !== false;
           return ack({ on: streamMode });
         case 'view.edit': return ack({ addPoints: !!b.addPoints && !!b.entityId });
+        case 'view.keyboard': return ack({ refocused: false });
         default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));
       }
     });
