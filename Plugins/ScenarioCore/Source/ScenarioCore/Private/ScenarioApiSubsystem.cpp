@@ -320,9 +320,11 @@ void UScenarioApiSubsystem::Tick(float DeltaTime)
 				const FString Text = ScenarioApi_ToString(View);
 				if (Text != LastViewText)
 				{
-					if (LastViewText.IsEmpty())
-						UE_LOG(LogScenarioApi, Log, TEXT("sending the view to the web: %d name(s) on screen, footprint %s"),
-							View->HasField(TEXT("labels")) ? View->GetArrayField(TEXT("labels")).Num() : 0, View->HasField(TEXT("footprint")) ? TEXT("yes") : TEXT("no"));
+					const int32 OnScreen = View->HasField(TEXT("labels")) ? View->GetArrayField(TEXT("labels")).Num() : 0;
+					if (LastViewText.IsEmpty() || (OnScreen > 0) != bLastViewHadNames)
+						UE_LOG(LogScenarioApi, Log, TEXT("view to the web: %d of %d entity name(s) on screen, footprint %s"),
+							OnScreen, View->HasField(TEXT("entities")) ? static_cast<int32>(View->GetNumberField(TEXT("entities"))) : -1, View->HasField(TEXT("footprint")) ? TEXT("yes") : TEXT("no"));
+					bLastViewHadNames = OnScreen > 0;
 					LastViewText = Text;
 					BroadcastEnvelope(TEXT("view"), View);
 				}

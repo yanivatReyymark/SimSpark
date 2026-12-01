@@ -104,6 +104,7 @@ private:
 	double NextViewTime = 0.0;
 	FString LastViewText;
 	bool bLoggedNoView = false;
+	bool bLastViewHadNames = false;
 	FString LastSignature;
 	EScenarioRunState LastRunState = EScenarioRunState::Stopped;
 	float LastTimeScale = 1.f;

@@ -10,6 +10,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "ScenarioGhostActor.h"
@@ -82,6 +83,33 @@ void AScenarioControlActor::Tick(float DeltaSeconds)
 // Entity names on screen: a text above each entity, turned to the camera and sized by distance so
 // it reads the same near and far. Ghosts (entities of other simulators) are labelled too.
 
+namespace
+{
+	/**
+	 * Where an entity's name goes: just above the top of what is drawn of it. Only visible parts up to
+	 * 20 m across count: the whole-actor bounds can include large invisible helpers, which put the name
+	 * high above the entity, off screen.
+	 */
+	FVector ScenarioLabelAnchor(const AActor* Actor)
+	{
+		const FVector Base = Actor->GetActorLocation();
+		double Top = -DBL_MAX;
+		Actor->ForEachComponent<UPrimitiveComponent>(/*bIncludeFromChildActors=*/true, [&Top](const UPrimitiveComponent* Prim)
+		{
+			if (!Prim || !Prim->IsRegistered() || !Prim->IsVisible() || Prim->bHiddenInGame || Prim->IsA<UTextRenderComponent>())
+				return;
+			const FBoxSphereBounds& B = Prim->Bounds;
+			if (B.BoxExtent.GetMax() > 2000.0)
+				return;
+			Top = FMath::Max(Top, B.Origin.Z + B.BoxExtent.Z);
+		});
+		if (Top == -DBL_MAX || Top < Base.Z - 500.0)
+			Top = Base.Z + 250.0;
+		Top = FMath::Min(Top, Base.Z + 1500.0);
+		return FVector(Base.X, Base.Y, Top + 60.0);
+	}
+}
+
 void AScenarioControlActor::UpdateLabels()
 {
 	UWorld* World = GetWorld();
@@ -146,9 +174,7 @@ void AScenarioControlActor::UpdateLabels()
 		}
 		Label->SetText(FText::FromString(Pair.Value));
 
-		FVector Origin, Extent;
-		Target->GetActorBounds(/*bOnlyCollidingComponents=*/false, Origin, Extent);
-		const FVector At(Origin.X, Origin.Y, Origin.Z + Extent.Z + 60.f);
+		const FVector At = ScenarioLabelAnchor(Target);
 		const float Distance = FVector::Dist(CamLoc, At);
 		Label->SetWorldLocation(At);
 		Label->SetWorldRotation((CamLoc - At).Rotation());
@@ -275,7 +301,10 @@ TSharedPtr<FJsonObject> AScenarioControlActor::MakeViewJson() const
 	{
 		FVector Origin, Dir;
 		if (!PC->DeprojectScreenPositionToWorld(Corners[i].X, Corners[i].Y, Origin, Dir))
-			return View;
+		{
+			Footprint.Reset();
+			break;
+		}
 		FHitResult Hit;
 		if (World->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * MaxDist, ECC_Visibility, Params))
 			Ground[i] = Hit.ImpactPoint;
@@ -305,9 +334,7 @@ TSharedPtr<FJsonObject> AScenarioControlActor::MakeViewJson() const
 	const FVector Forward = Camera->GetCameraRotation().Vector();
 	for (const TPair<AActor*, FString>& Target : Targets)
 	{
-		FVector Origin, Extent;
-		Target.Key->GetActorBounds(/*bOnlyCollidingComponents=*/false, Origin, Extent);
-		const FVector At(Origin.X, Origin.Y, Origin.Z + Extent.Z + 60.0);
+		const FVector At = ScenarioLabelAnchor(Target.Key);
 		if (FVector::DotProduct(At - CamLoc, Forward) <= 0.0)
 			continue; // behind the camera
 		FVector2D Screen;
@@ -323,6 +350,7 @@ TSharedPtr<FJsonObject> AScenarioControlActor::MakeViewJson() const
 		LabelsJson.Add(MakeShared<FJsonValueObject>(L));
 	}
 	View->SetArrayField(TEXT("labels"), LabelsJson);
+	View->SetNumberField(TEXT("entities"), Targets.Num());
 	return View;
 }
 
