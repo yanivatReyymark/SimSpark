@@ -10,7 +10,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Components/TextRenderComponent.h"
-#include "Components/PrimitiveComponent.h"
+#include "Components/MeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "EngineUtils.h"
 #include "ScenarioGhostActor.h"
@@ -86,27 +86,27 @@ void AScenarioControlActor::Tick(float DeltaSeconds)
 namespace
 {
 	/**
-	 * Where an entity's name goes: just above the top of what is drawn of it. Only visible parts up to
-	 * 20 m across count: the whole-actor bounds can include large invisible helpers, which put the name
-	 * high above the entity, off screen.
+	 * Where an entity's name goes: 30 cm above the top of its own visible meshes (each up to 8 m
+	 * across). The whole-actor bounds can include large helpers, which put the name far above it.
 	 */
 	FVector ScenarioLabelAnchor(const AActor* Actor)
 	{
 		const FVector Base = Actor->GetActorLocation();
 		double Top = -DBL_MAX;
-		Actor->ForEachComponent<UPrimitiveComponent>(/*bIncludeFromChildActors=*/true, [&Top](const UPrimitiveComponent* Prim)
+		// the entity's own meshes (vehicle, person, drone), not helpers such as route lines or sensor shapes
+		Actor->ForEachComponent<UMeshComponent>(/*bIncludeFromChildActors=*/true, [&Top](const UMeshComponent* Mesh)
 		{
-			if (!Prim || !Prim->IsRegistered() || !Prim->IsVisible() || Prim->bHiddenInGame || Prim->IsA<UTextRenderComponent>())
+			if (!Mesh || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame)
 				return;
-			const FBoxSphereBounds& B = Prim->Bounds;
-			if (B.BoxExtent.GetMax() > 2000.0)
+			const FBoxSphereBounds& B = Mesh->Bounds;
+			if (B.BoxExtent.GetMax() > 800.0)
 				return;
 			Top = FMath::Max(Top, B.Origin.Z + B.BoxExtent.Z);
 		});
-		if (Top == -DBL_MAX || Top < Base.Z - 500.0)
-			Top = Base.Z + 250.0;
-		Top = FMath::Min(Top, Base.Z + 1500.0);
-		return FVector(Base.X, Base.Y, Top + 60.0);
+		if (Top == -DBL_MAX || Top < Base.Z - 300.0)
+			Top = Base.Z + 180.0;
+		Top = FMath::Min(Top, Base.Z + 500.0);
+		return FVector(Base.X, Base.Y, Top + 30.0);
 	}
 }
 

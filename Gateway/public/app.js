@@ -143,7 +143,7 @@ function applyUeView(v) {
     span.textContent = e.foreign ? `${l.id} (${e.ownerId || "foreign"})` : l.id;
     span.className = l.id === selected ? "sel" : e.foreign ? "foreign" : "";
     span.style.left = `${area.left - outer.left + l.x * area.width}px`;
-    span.style.top = `${area.top - outer.top + l.y * area.height - 4}px`;
+    span.style.top = `${area.top - outer.top + l.y * area.height - 2}px`;
     spans.push(span);
   }
   box.replaceChildren(...spans);
