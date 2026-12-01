@@ -68,6 +68,13 @@ namespace
 		}
 	}
 
+	/** A key of FJsonObject::Values as FString (the key type is a shared string in UE 5.8, FString before). */
+	template <typename KeyType>
+	FString JsonKey(const KeyType& Key)
+	{
+		return FString(*Key);
+	}
+
 	void EnsureLoaded()
 	{
 		if (!GLoaded)
@@ -103,11 +110,12 @@ void UScenarioMobility::Reload()
 	{
 		for (const auto& Pair : (*Profiles)->Values)
 		{
+			const FString Key = JsonKey(Pair.Key);
 			const TSharedPtr<FJsonObject> O = Pair.Value.IsValid() ? Pair.Value->AsObject() : nullptr;
-			if (!O.IsValid() || Pair.Key.StartsWith(TEXT("_")))
+			if (!O.IsValid() || Key.StartsWith(TEXT("_")))
 				continue;
 			FScenarioMobilityProfile P;
-			P.Name = Pair.Key;
+			P.Name = Key;
 			O->TryGetStringField(TEXT("label"), P.Label);
 			FString Agent;
 			if (O->TryGetStringField(TEXT("agent"), Agent) && !Agent.IsEmpty())
@@ -121,7 +129,7 @@ void UScenarioMobility::Reload()
 			if (O->TryGetObjectField(TEXT("cost"), Cost))
 				for (const auto& C : (*Cost)->Values)
 					if (C.Value.IsValid() && C.Value->Type == EJson::Number)
-						P.Cost.Add(C.Key, FMath::Max(1.f, static_cast<float>(C.Value->AsNumber())));
+						P.Cost.Add(JsonKey(C.Key), FMath::Max(1.f, static_cast<float>(C.Value->AsNumber())));
 			StringArray(O, TEXT("blocked"), P.Blocked);
 			GProfiles.Add(P.Name, P);
 			GProfileOrder.Add(P.Name);
@@ -136,8 +144,8 @@ void UScenarioMobility::Reload()
 	const TSharedPtr<FJsonObject>* Types = nullptr;
 	if (Root->TryGetObjectField(TEXT("typeDefaults"), Types))
 		for (const auto& Pair : (*Types)->Values)
-			if (Pair.Value.IsValid() && Pair.Value->Type == EJson::String && !Pair.Key.StartsWith(TEXT("_")))
-				GTypeDefaults.Add(Pair.Key, Pair.Value->AsString());
+			if (Pair.Value.IsValid() && Pair.Value->Type == EJson::String && !JsonKey(Pair.Key).StartsWith(TEXT("_")))
+				GTypeDefaults.Add(JsonKey(Pair.Key), Pair.Value->AsString());
 
 	const TSharedPtr<FJsonObject>* Areas = nullptr;
 	const TSharedPtr<FJsonObject>* Road = nullptr;

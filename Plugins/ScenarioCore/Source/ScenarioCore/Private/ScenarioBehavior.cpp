@@ -17,7 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogScenarioBehavior, Log, All);
 
 namespace
 {
-	double Num(const TSharedPtr<FJsonObject>& P, const TCHAR* Field, double Default)
+	double BehNum(const TSharedPtr<FJsonObject>& P, const TCHAR* Field, double Default)
 	{
 		double V = Default;
 		if (P.IsValid())
@@ -25,7 +25,7 @@ namespace
 		return V;
 	}
 
-	bool Flag(const TSharedPtr<FJsonObject>& P, const TCHAR* Field, bool Default)
+	bool BehFlag(const TSharedPtr<FJsonObject>& P, const TCHAR* Field, bool Default)
 	{
 		bool V = Default;
 		if (P.IsValid())
@@ -33,7 +33,7 @@ namespace
 		return V;
 	}
 
-	FVector2D Flat(const FVector& V) { return FVector2D(V.X, V.Y); }
+	FVector2D BehFlat(const FVector& V) { return FVector2D(V.X, V.Y); }
 
 	// -----------------------------------------------------------------------
 	// moveTo: go to a point and stop there
@@ -149,7 +149,7 @@ namespace
 			// the target's direction of travel: from its movement while it moves, else its heading
 			if (LastTargetTime >= 0.0 && Ctx.SimTime > LastTargetTime)
 			{
-				const FVector2D Moved = Flat(TargetPos - LastTargetPos);
+				const FVector2D Moved = BehFlat(TargetPos - LastTargetPos);
 				const double Dt = Ctx.SimTime - LastTargetTime;
 				const double Speed = Moved.Size() / 100.0 / Dt;
 				TargetSpeedMps = FMath::Lerp(TargetSpeedMps, Speed, FMath::Clamp(Dt * 3.0, 0.0, 1.0));
@@ -163,7 +163,7 @@ namespace
 
 			const FVector Self = Ctx.Entity->GetOwner()->GetActorLocation();
 			GapNowM = FVector::Dist2D(Self, TargetPos) / 100.0;
-			const FVector2D Slot2D = Flat(TargetPos) - TargetDir * GapM * 100.0;
+			const FVector2D Slot2D = BehFlat(TargetPos) - TargetDir * GapM * 100.0;
 			FVector Slot(Slot2D.X, Slot2D.Y, TargetPos.Z);
 			FVector Ground;
 			if (Ctx.Entity->GroundUnder(Slot, Ground))
@@ -347,16 +347,16 @@ namespace
 					Error = TEXT("moveTo needs lat and lon");
 					return nullptr;
 				}
-				A->SpeedMps = Num(P, TEXT("speedMps"), 0.0);
-				A->SpeedFactor = Num(P, TEXT("speedFactor"), 1.0);
-				A->ArriveM = Num(P, TEXT("arriveM"), 2.0);
+				A->SpeedMps = BehNum(P, TEXT("speedMps"), 0.0);
+				A->SpeedFactor = BehNum(P, TEXT("speedFactor"), 1.0);
+				A->ArriveM = BehNum(P, TEXT("arriveM"), 2.0);
 				return A;
 			} });
 		UScenarioBehaviorSubsystem::RegisterActivity({ TEXT("hold"), TEXT("Hold"), TEXT("none"),
 			[](const TSharedPtr<FJsonObject>& P, FString&) -> TSharedPtr<FScenarioActivity>
 			{
 				TSharedPtr<FHoldActivity> A = MakeShared<FHoldActivity>();
-				A->Seconds = Num(P, TEXT("seconds"), 0.0);
+				A->Seconds = BehNum(P, TEXT("seconds"), 0.0);
 				return A;
 			} });
 		UScenarioBehaviorSubsystem::RegisterActivity({ TEXT("escort"), TEXT("Escort"), TEXT("entity"),
@@ -368,29 +368,29 @@ namespace
 					Error = TEXT("escort needs targetId");
 					return nullptr;
 				}
-				A->GapM = FMath::Max(2.0, Num(P, TEXT("gapM"), 15.0));
-				A->ToleranceM = FMath::Max(0.5, Num(P, TEXT("toleranceM"), 3.0));
-				A->MaxSpeedFactor = FMath::Max(1.0, Num(P, TEXT("maxSpeedFactor"), 1.6));
-				A->CatchUpSeconds = Num(P, TEXT("catchUpSeconds"), 4.0);
+				A->GapM = FMath::Max(2.0, BehNum(P, TEXT("gapM"), 15.0));
+				A->ToleranceM = FMath::Max(0.5, BehNum(P, TEXT("toleranceM"), 3.0));
+				A->MaxSpeedFactor = FMath::Max(1.0, BehNum(P, TEXT("maxSpeedFactor"), 1.6));
+				A->CatchUpSeconds = BehNum(P, TEXT("catchUpSeconds"), 4.0);
 				return A;
 			} });
 		UScenarioBehaviorSubsystem::RegisterActivity({ TEXT("shuttle"), TEXT("Shuttle on route"), TEXT("none"),
 			[](const TSharedPtr<FJsonObject>& P, FString&) -> TSharedPtr<FScenarioActivity>
 			{
 				TSharedPtr<FShuttleActivity> A = MakeShared<FShuttleActivity>();
-				A->DwellSeconds = FMath::Max(0.0, Num(P, TEXT("dwellSeconds"), 5.0));
+				A->DwellSeconds = FMath::Max(0.0, BehNum(P, TEXT("dwellSeconds"), 5.0));
 				return A;
 			} });
 		UScenarioBehaviorSubsystem::RegisterActivity({ TEXT("roam"), TEXT("Roam around"), TEXT("none"),
 			[](const TSharedPtr<FJsonObject>& P, FString&) -> TSharedPtr<FScenarioActivity>
 			{
 				TSharedPtr<FRoamActivity> A = MakeShared<FRoamActivity>();
-				A->RadiusM = FMath::Max(3.0, Num(P, TEXT("radiusM"), 35.0));
-				A->MinLegM = FMath::Clamp(Num(P, TEXT("minLegM"), 8.0), 1.0, A->RadiusM);
-				A->PauseMinS = FMath::Max(0.0, Num(P, TEXT("pauseMinS"), 3.0));
-				A->PauseMaxS = FMath::Max(A->PauseMinS, Num(P, TEXT("pauseMaxS"), 12.0));
-				A->SpeedMps = FMath::Max(0.3, Num(P, TEXT("speedMps"), 1.3));
-				A->bOnlyWithoutRoute = Flag(P, TEXT("onlyWithoutRoute"), true);
+				A->RadiusM = FMath::Max(3.0, BehNum(P, TEXT("radiusM"), 35.0));
+				A->MinLegM = FMath::Clamp(BehNum(P, TEXT("minLegM"), 8.0), 1.0, A->RadiusM);
+				A->PauseMinS = FMath::Max(0.0, BehNum(P, TEXT("pauseMinS"), 3.0));
+				A->PauseMaxS = FMath::Max(A->PauseMinS, BehNum(P, TEXT("pauseMaxS"), 12.0));
+				A->SpeedMps = FMath::Max(0.3, BehNum(P, TEXT("speedMps"), 1.3));
+				A->bOnlyWithoutRoute = BehFlag(P, TEXT("onlyWithoutRoute"), true);
 				return A;
 			} });
 	}
@@ -426,7 +426,7 @@ void UScenarioBehaviorSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	RegisterBuiltIns();
 	LoadConfig();
-	Random.Initialize(static_cast<int32>(Num(Config, TEXT("seed"), 1.0)));
+	Random.Initialize(static_cast<int32>(BehNum(Config, TEXT("seed"), 1.0)));
 	Behaviors.Reset();
 }
 
