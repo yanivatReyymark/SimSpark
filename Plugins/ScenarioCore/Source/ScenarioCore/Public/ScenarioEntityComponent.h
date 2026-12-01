@@ -66,6 +66,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Navigation")
 	bool bUsePathPlanning = true;
 
+	/**
+	 * Mobility profile (Config/SimSpark/Mobility.json): "road", "offroad", "foot", ... It picks the
+	 * NavMesh of that kind of entity and how much it prefers roads over open terrain, and sets the
+	 * step and slope of the obstacle check. Empty: by EntityType (typeDefaults in the file).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Navigation")
+	FString Mobility;
+
+	/** Sets the mobility profile (empty: by type), takes its step and slope, and replans. */
+	UFUNCTION(BlueprintCallable, Category = "Scenario|Navigation")
+	void SetMobility(const FString& Profile);
+
+	/** The profile in use: Mobility, or the default for EntityType. */
+	UFUNCTION(BlueprintPure, Category = "Scenario|Navigation")
+	FString GetResolvedMobility() const;
+
 	/** Sets path planning on/off and replans. */
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Navigation")
 	void SetUsePathPlanning(bool bEnable);
@@ -186,6 +202,7 @@ private:
 	FQuat MakeBodyRotation(double TravelYaw, const FVector& GroundNormal, bool bHaveNormal) const;
 	double DetectInitialTravelYaw() const;
 	void PlanPathTo(const FVector& From, const FVector& To);
+	void ApplyMobilityLimits();
 	void InvalidatePath();
 	void MeasureBodyExtents();
 	/**

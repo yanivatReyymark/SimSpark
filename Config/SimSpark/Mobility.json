@@ -1,0 +1,47 @@
+{
+  "_about": "SimSpark mobility profiles (plan 2.8). Read when Play starts - edit and press Play again, no rebuild. Each profile picks a NavMesh agent (DefaultEngine.ini SupportedAgents) and the cost of each kind of ground for that kind of entity: a higher cost means the planner goes a longer way round to avoid it. 'blocked' areas are never used. Step and slope also drive the local obstacle check while moving.",
+  "version": 1,
+
+  "areas": {
+    "_about": "Which level geometry is marked as road when 'Mark roads' is pressed in the ScenarioRoadAreas actor (Unreal editor). meshPathContains: static meshes whose asset path contains one of these. Triangles steeper than maxSlopeDeg (curbs, walls) are left out.",
+    "road": { "meshPathContains": ["/Roads/"], "excludePathContains": ["Fence", "fence"], "maxSlopeDeg": 25, "cellM": 1.0 }
+  },
+
+  "profiles": {
+    "road": {
+      "label": "Road vehicle",
+      "agent": "Vehicle",
+      "stepCm": 35, "slopeDeg": 30,
+      "cost": { "road": 1.0, "terrain": 8.0 },
+      "blocked": []
+    },
+    "offroad": {
+      "label": "Off-road vehicle",
+      "agent": "OffRoad",
+      "stepCm": 50, "slopeDeg": 40,
+      "cost": { "road": 1.0, "terrain": 1.3 },
+      "blocked": []
+    },
+    "foot": {
+      "label": "Person on foot",
+      "agent": "Person",
+      "stepCm": 45, "slopeDeg": 45,
+      "cost": { "road": 1.2, "terrain": 1.0 },
+      "blocked": []
+    }
+  },
+
+  "typeDefaults": {
+    "_about": "Profile for an entity that has none set, by its type.",
+    "GroundVehicle": "road",
+    "Car": "road",
+    "Truck": "road",
+    "Jeep": "offroad",
+    "Tank": "offroad",
+    "OffRoadVehicle": "offroad",
+    "Person": "foot",
+    "Human": "foot",
+    "Pedestrian": "foot",
+    "*": "road"
+  }
+}

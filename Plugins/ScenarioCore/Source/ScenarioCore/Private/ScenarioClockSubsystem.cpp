@@ -1,4 +1,5 @@
 #include "ScenarioClockSubsystem.h"
+#include "ScenarioMobility.h"
 
 #include "ScenarioEntityComponent.h"
 
@@ -14,6 +15,7 @@ bool UScenarioClockSubsystem::DoesSupportWorldType(const EWorldType::Type WorldT
 void UScenarioClockSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	UScenarioMobility::Reload(); // Mobility.json, edited without a rebuild
 
 	// Entity components added to placed actors by editor tooling are not always registered
 	// in the play world; an unregistered component never receives BeginPlay. Register them

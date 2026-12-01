@@ -1,4 +1,5 @@
 #include "ScenarioApiSubsystem.h"
+#include "ScenarioMobility.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -508,6 +509,13 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 				Entity->bAvoidObstacles = bFlag;
 			if (Body->TryGetBoolField(TEXT("loopRoute"), bFlag))
 				Entity->bLoopRoute = bFlag;
+			FString Profile;
+			if (Body->TryGetStringField(TEXT("mobility"), Profile))
+			{
+				if (!Profile.IsEmpty() && !UScenarioMobility::HasProfile(Profile))
+					return FString::Printf(TEXT("unknown mobility profile '%s' (see Config/SimSpark/Mobility.json)"), *Profile);
+				Entity->SetMobility(Profile);
+			}
 		}
 		else if (Type == TEXT("entity.setStartPose"))
 		{
@@ -842,6 +850,7 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeEntityJson(const UScenarioEnt
 	Motion->SetBoolField(TEXT("usePathPlanning"), Entity->bUsePathPlanning);
 	Motion->SetBoolField(TEXT("avoidObstacles"), Entity->bAvoidObstacles);
 	Motion->SetBoolField(TEXT("loopRoute"), Entity->bLoopRoute);
+	Motion->SetStringField(TEXT("mobility"), Entity->GetResolvedMobility());
 	Json->SetObjectField(TEXT("motion"), Motion);
 	return Json;
 }
@@ -905,6 +914,17 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 	const TSharedPtr<FJsonObject> Json = UScenarioFileLibrary::BuildScenarioJson(GetWorld(), TEXT("live"), Message);
 	if (!Json.IsValid())
 		return MakeShared<FJsonObject>();
+
+	// the mobility profiles an entity can be given (Config/SimSpark/Mobility.json)
+	TArray<TSharedPtr<FJsonValue>> Profiles;
+	for (const TPair<FString, FString>& P : UScenarioMobility::List())
+	{
+		TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("name"), P.Key);
+		O->SetStringField(TEXT("label"), P.Value);
+		Profiles.Add(MakeShared<FJsonValueObject>(O));
+	}
+	Json->SetArrayField(TEXT("mobilityProfiles"), Profiles);
 
 	// routeDirty: the route was changed during Play and not yet kept in the level (route.commit)
 	const TArray<TSharedPtr<FJsonValue>>* Entities = nullptr;

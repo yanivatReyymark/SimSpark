@@ -1,4 +1,5 @@
 #include "ScenarioFileLibrary.h"
+#include "ScenarioMobility.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -99,6 +100,7 @@ TSharedPtr<FJsonObject> UScenarioFileLibrary::BuildScenarioJson(const UObject* W
 		E->SetBoolField(TEXT("loopRoute"), Entity->bLoopRoute);
 		E->SetBoolField(TEXT("avoidObstacles"), Entity->bAvoidObstacles);
 		E->SetBoolField(TEXT("usePathPlanning"), Entity->bUsePathPlanning);
+		E->SetStringField(TEXT("mobility"), Entity->GetResolvedMobility());
 		E->SetNumberField(TEXT("stepHeightCm"), Entity->StepHeightCm);
 		E->SetNumberField(TEXT("maxSlopeDeg"), Entity->MaxSlopeDeg);
 		E->SetNumberField(TEXT("stopMarginM"), Entity->StopMarginM);
@@ -265,6 +267,9 @@ bool UScenarioFileLibrary::ApplyScenarioJson(const UObject* WorldContextObject, 
 
 			double Number = 0.0;
 			bool bFlag = false;
+			FString Text;
+			// first: the profile sets step and slope, which the fields below may then override
+			if (E->TryGetStringField(TEXT("mobility"), Text))             Entity->SetMobility(UScenarioMobility::HasProfile(Text) ? Text : FString());
 			if (E->TryGetNumberField(TEXT("speedMps"), Number))          Entity->SpeedMps = static_cast<float>(Number);
 			if (E->TryGetNumberField(TEXT("turnRateDegPerSec"), Number)) Entity->TurnRateDegPerSec = static_cast<float>(Number);
 			if (E->TryGetNumberField(TEXT("arrivalRadiusM"), Number))    Entity->ArrivalRadiusM = static_cast<float>(Number);

@@ -591,6 +591,17 @@ function syncControls(force) {
   $("pathPlanning").checked = !!m.usePathPlanning;
   $("avoidObstacles").checked = !!m.avoidObstacles;
   $("loopRoute").checked = !!m.loopRoute;
+  // mobility profiles come with the scenario (Config/SimSpark/Mobility.json in Unreal)
+  const sel = $("mobility");
+  const profiles = (scenario && scenario.mobilityProfiles) || [];
+  const key = profiles.map((p) => p.name).join("|");
+  if (sel.dataset.key !== key) {
+    sel.dataset.key = key;
+    sel.replaceChildren(...profiles.map((p) => new Option(I18N.t("mob." + p.name, p.label), p.name)));
+  }
+  sel.disabled = !profiles.length || !canOperate();
+  if (m.mobility && document.activeElement !== sel) sel.value = m.mobility;
+  $("pathStatus").textContent = m.pathStatus || "";
 }
 
 function renderRoute() {
@@ -733,6 +744,7 @@ const scaleNow = () => { const m = $("clock").textContent.match(/x([\d.]+)/); re
 $("slower").onclick = () => send("clock.setTimeScale", { timeScale: scaleNow() / 2 });
 $("faster").onclick = () => send("clock.setTimeScale", { timeScale: scaleNow() * 2 });
 $("setCruise").onclick = () => send("entity.setMotion", { entityId: selected, speedMps: +$("cruise").value });
+$("mobility").onchange = (e) => send("entity.setMotion", { entityId: selected, mobility: e.target.value });
 $("pathPlanning").onchange = (e) => send("entity.setMotion", { entityId: selected, usePathPlanning: e.target.checked });
 $("avoidObstacles").onchange = (e) => send("entity.setMotion", { entityId: selected, avoidObstacles: e.target.checked });
 $("loopRoute").onchange = (e) => send("entity.setMotion", { entityId: selected, loopRoute: e.target.checked });

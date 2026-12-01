@@ -11,17 +11,18 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
   const received = [];
   const clients = new Set();
   let state = 'Stopped', simTime = 0, timeScale = 1, streamMode = false;
-  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, route: [{ lat: 32.555, lon: 35.033 }] };
+  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', route: [{ lat: 32.555, lon: 35.033 }] };
 
   const scenarioDoc = () => ({
     format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
-    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, route: entity.route.map((p) => ({ ...p })) }],
+    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, route: entity.route.map((p) => ({ ...p })) }],
+    mobilityProfiles: [{ name: 'road', label: 'Road vehicle' }, { name: 'offroad', label: 'Off-road vehicle' }, { name: 'foot', label: 'Person on foot' }],
   });
   const entityState = () => ({
     entityId: entity.id, entityType: 'GroundVehicle', ownerId: 'generator', seq: 0, simTime,
     lat: entity.lat, lon: entity.lon, alt: 115, headingDeg: 90, speedMps: state === 'Running' ? entity.cruise : 0,
     route: { index: 0, count: entity.route.length, complete: false },
-    motion: { blocked: false, cruiseMps: entity.cruise, usePathPlanning: true, avoidObstacles: true, loopRoute: false },
+    motion: { blocked: false, cruiseMps: entity.cruise, usePathPlanning: true, avoidObstacles: true, loopRoute: false, mobility: entity.mobility, pathStatus: entity.mobility + ' path: 5 pts, 120 m' },
   });
   const clock = () => ({ state, simTime, timeScale, fixedStepHz: 60, masterId: 'generator' });
   const envelope = (type, body, id) => JSON.stringify(Object.assign({ v: 1, type, ts: Date.now(), body }, id ? { id } : {}));
@@ -47,7 +48,10 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
         case 'clock.pause': state = 'Paused'; return ack();
         case 'clock.stop': state = 'Stopped'; simTime = 0; return ack();
         case 'clock.setTimeScale': timeScale = b.timeScale; return ack();
-        case 'entity.setMotion': if (typeof b.speedMps === 'number') entity.cruise = b.speedMps; return ack();
+        case 'entity.setMotion':
+          if (typeof b.speedMps === 'number') entity.cruise = b.speedMps;
+          if (typeof b.mobility === 'string') entity.mobility = b.mobility;
+          return ack();
         case 'route.add':
           entity.route.push({ lat: b.lat, lon: b.lon });
           ack();

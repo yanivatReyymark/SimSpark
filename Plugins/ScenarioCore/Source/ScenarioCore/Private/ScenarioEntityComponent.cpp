@@ -12,6 +12,11 @@
 #include "GeoreferenceActor.h"
 #include "RealscapeGeoLibrary.h"
 #include "ScenarioClockSubsystem.h"
+#include "ScenarioMobility.h"
+#include "NavMesh/RecastNavMesh.h"
+#include "NavAreas/NavArea_Default.h"
+#include "NavigationData.h"
+#include "AI/Navigation/NavQueryFilter.h"
 #include "ScenarioGhostActor.h"
 #include "ScenarioSyncSubsystem.h"
 
@@ -46,6 +51,7 @@ void UScenarioEntityComponent::BeginPlay()
 	TravelYawDeg = InitialTravelYawDeg;
 	ModelOffset = FRotator(0.0, InitialTravelYawDeg, 0.0).Quaternion().Inverse() * InitialTransform.GetRotation();
 	MeasureBodyExtents();
+	ApplyMobilityLimits();
 
 	// keep the clearance the entity was placed with (pivot height above the ground)
 	FVector Ground, Normal;
@@ -625,6 +631,25 @@ void UScenarioEntityComponent::InvalidatePath()
 	PathStatus = bUsePathPlanning ? TEXT("planning...") : TEXT("direct");
 }
 
+FString UScenarioEntityComponent::GetResolvedMobility() const
+{
+	return UScenarioMobility::Resolve(Mobility, EntityType).Name;
+}
+
+void UScenarioEntityComponent::ApplyMobilityLimits()
+{
+	const FScenarioMobilityProfile& Profile = UScenarioMobility::Resolve(Mobility, EntityType);
+	StepHeightCm = Profile.StepCm;
+	MaxSlopeDeg = FMath::Clamp(Profile.SlopeDeg, 5.f, 89.f);
+}
+
+void UScenarioEntityComponent::SetMobility(const FString& Profile)
+{
+	Mobility = Profile;
+	ApplyMobilityLimits();
+	InvalidatePath();
+}
+
 void UScenarioEntityComponent::SetUsePathPlanning(bool bEnable)
 {
 	bUsePathPlanning = bEnable;
@@ -640,23 +665,80 @@ void UScenarioEntityComponent::PlanPathTo(const FVector& From, const FVector& To
 
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Nav = World ? FNavigationSystem::GetCurrent<UNavigationSystemV1>(World) : nullptr;
-	if (!Nav || !Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+	if (!Nav)
 	{
 		PathStatus = TEXT("no NavMesh - driving direct");
 		return;
 	}
 
-	// plan from the ground under the entity (the pivot can sit above it)
-	const FVector Start = From - FVector(0.0, 0.0, GroundClearanceCm);
-	UNavigationPath* Path = Nav->FindPathToLocationSynchronously(World, Start, To, GetOwner());
-	if (!Path || !Path->IsValid() || Path->PathPoints.Num() < 2)
+	// the NavMesh of this kind of entity (its agent), else the default one
+	const FScenarioMobilityProfile& Profile = UScenarioMobility::Resolve(Mobility, EntityType);
+	ANavigationData* NavData = Profile.Agent.IsNone() ? nullptr : Nav->GetNavDataForAgentName(Profile.Agent);
+	FString NavNote;
+	if (!NavData)
 	{
-		PathStatus = TEXT("no path - driving direct");
+		NavData = Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
+		if (!Profile.Agent.IsNone())
+			NavNote = FString::Printf(TEXT(" (no %s NavMesh, default used)"), *Profile.Agent.ToString());
+	}
+	if (!NavData)
+	{
+		PathStatus = TEXT("no NavMesh - driving direct");
+		return;
+	}
+
+	// how much this kind of entity pays for each kind of ground
+	FSharedNavQueryFilter Filter = NavData->GetDefaultQueryFilter() ? NavData->GetDefaultQueryFilter()->GetCopy() : nullptr;
+	if (Filter.IsValid())
+	{
+		auto SetCost = [&](const UClass* Area, const FString& Kind)
+		{
+			const int32 AreaId = NavData->GetAreaID(Area);
+			if (AreaId == INDEX_NONE)
+				return;
+			if (Profile.Blocked.Contains(Kind))
+				Filter->SetExcludedArea(static_cast<uint8>(AreaId));
+			else if (const float* Cost = Profile.Cost.Find(Kind))
+				Filter->SetAreaCost(static_cast<uint8>(AreaId), *Cost);
+		};
+		SetCost(UScenarioNavArea_Road::StaticClass(), TEXT("road"));
+		SetCost(UNavArea_Default::StaticClass(), TEXT("terrain"));
+	}
+
+	// Start and goal on the NavMesh at the height of the ground actually under them, not the nearest
+	// NavMesh in a tall box: on a bridge that was the road under it (the path went through the rail).
+	auto OnNav = [&](const FVector& Ground, FVector& Out) -> bool
+	{
+		FNavLocation Loc;
+		if (Nav->ProjectPointToNavigation(Ground, Loc, FVector(200.0, 200.0, 120.0), NavData, Filter)
+			|| Nav->ProjectPointToNavigation(Ground, Loc, FVector(500.0, 500.0, 300.0), NavData, Filter))
+		{
+			Out = Loc.Location;
+			return true;
+		}
+		return false;
+	};
+	FVector StartGround = From - FVector(0.0, 0.0, GroundClearanceCm), Normal;
+	TraceGround(From + FVector(0.0, 0.0, 50.0), StartGround, Normal);
+	FVector Start, Goal;
+	if (!OnNav(StartGround, Start) || !OnNav(To, Goal))
+	{
+		PathStatus = TEXT("off the NavMesh - driving direct") + NavNote;
+		UE_LOG(LogTemp, Warning, TEXT("ScenarioEntity %s: start or waypoint %d is off the %s NavMesh"), *GetResolvedEntityId(), TargetIndex + 1, *Profile.Agent.ToString());
+		return;
+	}
+
+	FPathFindingQuery Query(GetOwner(), *NavData, Start, Goal, Filter);
+	const FPathFindingResult Result = Nav->FindPathSync(Query);
+	if (!Result.IsSuccessful() || !Result.Path.IsValid() || Result.Path->GetPathPoints().Num() < 2)
+	{
+		PathStatus = TEXT("no path - driving direct") + NavNote;
 		UE_LOG(LogTemp, Warning, TEXT("ScenarioEntity %s: no NavMesh path to waypoint %d"), *GetResolvedEntityId(), TargetIndex + 1);
 		return;
 	}
 
-	PathPoints = Path->PathPoints;
+	for (const FNavPathPoint& Point : Result.Path->GetPathPoints())
+		PathPoints.Add(Point.Location);
 	PathIndex = 1; // point 0 is the start
 	bPathValid = true;
 
@@ -664,8 +746,8 @@ void UScenarioEntityComponent::PlanPathTo(const FVector& From, const FVector& To
 	for (int32 Index = 1; Index < PathPoints.Num(); ++Index)
 		LengthCm += FVector::Dist2D(PathPoints[Index - 1], PathPoints[Index]);
 
-	PathStatus = FString::Printf(TEXT("NavMesh %s: %d pts, %.0f m"),
-		Path->IsPartial() ? TEXT("partial") : TEXT("path"), PathPoints.Num(), LengthCm / 100.0);
+	PathStatus = FString::Printf(TEXT("%s %s: %d pts, %.0f m%s"), *Profile.Name,
+		Result.IsPartial() ? TEXT("partial") : TEXT("path"), PathPoints.Num(), LengthCm / 100.0, *NavNote);
 }
 
 void UScenarioEntityComponent::GetPathAhead(TArray<FVector>& OutPoints) const

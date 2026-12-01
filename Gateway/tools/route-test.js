@@ -44,6 +44,14 @@ const { chromium } = require('playwright');
   const saved = await rows();
   ok('after save nothing marked: ' + JSON.stringify(saved), saved.every((r) => !r.changed));
   ok('scenario.save sent', gen.received.some((m) => m.type === 'scenario.save'));
+  // mobility (2.8): the profiles from the generator, and a change goes to it
+  const opts = await page.$$eval('#mobility option', (o) => o.map((x) => x.value));
+  ok('mobility profiles listed: ' + JSON.stringify(opts), opts.join() === 'road,offroad,foot');
+  ok('current profile shown', (await page.$eval('#mobility', (e) => e.value)) === 'road');
+  await page.selectOption('#mobility', 'foot');
+  await page.waitForTimeout(600);
+  ok('profile change sent', gen.received.some((m) => m.type === 'entity.setMotion' && m.body.mobility === 'foot'));
+  ok('path status shown: ' + (await page.$eval('#pathStatus', (e) => e.textContent)), (await page.$eval('#pathStatus', (e) => e.textContent)).startsWith('foot'));
   await page.screenshot({ path: '/tmp/route-test.png' });
   await browser.close();
   await gw.stop?.();

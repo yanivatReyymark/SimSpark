@@ -108,6 +108,11 @@
         <label class="chk"><input class="op" type="checkbox" id="avoidObstacles"> <span data-i18n="sel.obstacles">Obstacles</span></label>
         <label class="chk"><input class="op" type="checkbox" id="loopRoute"> <span data-i18n="sel.loop">Loop</span></label>
       </div>
+      <div class="row">
+        <span class="dim" data-i18n="sel.mobility" data-i18n-title="sel.mobilityTip" title="What kind of ground it moves on, and which it prefers">Moves as</span>
+        <select class="op" id="mobility"></select>
+        <span class="dim" id="pathStatus" dir="ltr"></span>
+      </div>
       <h3 data-i18n="sec.route">Route</h3>
       <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
       <div class="row"><button class="op" id="clearRoute" data-i18n="sel.clearRoute">Clear route</button><span class="dim" data-i18n="sel.addHint">Add points on the map</span></div>

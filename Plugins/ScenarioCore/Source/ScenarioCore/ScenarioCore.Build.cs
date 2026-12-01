@@ -12,7 +12,8 @@ public class ScenarioCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "Slate", "SlateCore", "Json", "Sockets", "Networking", "Landscape" });
 
 		// route.commit writes a route edited during Play back into the level (editor only)
+		// Mark roads (AScenarioRoadAreas) reads the road meshes' source triangles (editor only)
 		if (Target.bBuildEditor)
-			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "MeshDescription", "StaticMeshDescription" });
 	}
 }

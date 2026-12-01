@@ -269,3 +269,10 @@ OperatorToken=        ; ריק: כל לקוח יכול לבקש כל תפקיד 
 ### `view` (generator → clients, while the web shows Unreal's picture)
 
 About 10 times a second when it changes: `cam` {lat, lon, alt}, `footprint` (4 ground corners: near left, near right, far right, far left; a corner above the horizon ends 2 km out), `viewW`, `viewH`, `hfovDeg`, and `labels` [{id, x, y, dist}] — where each entity's name goes, x/y from 0 to 1 of the viewport. In this mode Unreal does not draw its own name labels; the web draws them over the video.
+
+
+### Mobility (plan 2.8)
+
+`entity.setMotion` takes `mobility`: a profile from `Config/SimSpark/Mobility.json` (`road`, `offroad`, `foot`, ...; empty = by entity type). The profile picks the NavMesh agent of that kind of entity, the cost of each kind of ground (`road`, `terrain`) and the step / slope of the obstacle check. `scenario` carries `mobilityProfiles` [{name, label}]; each entity's `state.motion` carries `mobility` and `pathStatus`. Scenario files store `mobility` per entity.
+
+Roads are marked on the NavMesh by one `ScenarioRoadAreas` actor in the level: *Mark roads* (Details panel) turns the road meshes into area boxes, then *Build Paths*.
