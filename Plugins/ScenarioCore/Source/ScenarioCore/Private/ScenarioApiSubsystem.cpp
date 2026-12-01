@@ -1,5 +1,6 @@
 #include "ScenarioApiSubsystem.h"
 #include "ScenarioMobility.h"
+#include "ScenarioBehavior.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -517,6 +518,32 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 				Entity->SetMobility(Profile);
 			}
 		}
+		else if (Type == TEXT("entity.order"))
+		{
+			// behaviours (6.1): {kind, ...its parameters}
+			FString Kind;
+			if (!Body->TryGetStringField(TEXT("kind"), Kind) || Kind.IsEmpty())
+				return TEXT("entity.order needs kind");
+			UScenarioBehaviorSubsystem* Behavior = GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>();
+			if (!Behavior)
+				return TEXT("no behaviour subsystem");
+			const FString Why = Behavior->Order(Entity, Kind, Body);
+			if (!Why.IsEmpty())
+				return Why;
+		}
+		else if (Type == TEXT("entity.cancelOrder"))
+		{
+			if (UScenarioBehaviorSubsystem* Behavior = GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>())
+				Behavior->CancelOrder(Entity);
+		}
+		else if (Type == TEXT("entity.setRoutine"))
+		{
+			bool bOn = true;
+			if (!Body->TryGetBoolField(TEXT("on"), bOn))
+				return TEXT("entity.setRoutine needs on (true/false)");
+			if (UScenarioBehaviorSubsystem* Behavior = GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>())
+				Behavior->SetRoutineEnabled(Entity, bOn);
+		}
 		else if (Type == TEXT("entity.setStartPose"))
 		{
 			double Heading = 0.0;
@@ -852,6 +879,8 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeEntityJson(const UScenarioEnt
 	Motion->SetBoolField(TEXT("loopRoute"), Entity->bLoopRoute);
 	Motion->SetStringField(TEXT("mobility"), Entity->GetResolvedMobility());
 	Json->SetObjectField(TEXT("motion"), Motion);
+	if (const UScenarioBehaviorSubsystem* Behavior = GetWorld() ? GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>() : nullptr)
+		Json->SetObjectField(TEXT("behavior"), Behavior->Describe(Entity));
 	return Json;
 }
 
@@ -925,6 +954,18 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 		Profiles.Add(MakeShared<FJsonValueObject>(O));
 	}
 	Json->SetArrayField(TEXT("mobilityProfiles"), Profiles);
+
+	// the kinds of behaviour (6.1): the web shows a button for each, with what it needs
+	TArray<TSharedPtr<FJsonValue>> Kinds;
+	for (const FScenarioActivityInfo& Info : UScenarioBehaviorSubsystem::Activities())
+	{
+		TSharedPtr<FJsonObject> O = MakeShared<FJsonObject>();
+		O->SetStringField(TEXT("kind"), Info.Kind);
+		O->SetStringField(TEXT("label"), Info.Label);
+		O->SetStringField(TEXT("needs"), Info.Needs);
+		Kinds.Add(MakeShared<FJsonValueObject>(O));
+	}
+	Json->SetArrayField(TEXT("behaviorKinds"), Kinds);
 
 	// routeDirty: the route was changed during Play and not yet kept in the level (route.commit)
 	const TArray<TSharedPtr<FJsonValue>>* Entities = nullptr;

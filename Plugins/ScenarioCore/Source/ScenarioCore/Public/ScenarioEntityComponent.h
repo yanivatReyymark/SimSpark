@@ -188,6 +188,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scenario|Entity")
 	bool SetStartPose(double Lat, double Lon, float HeadingDeg);
 
+	// ---- behaviour control (6.1): an activity steers the entity instead of its Route ----
+
+	/** Move to WorldGoal (on the ground) at SpeedMps, planned on the NavMesh like a waypoint. */
+	void SetBehaviorGoal(const FVector& WorldGoal, float GoalSpeedMps, float ArriveM = 1.5f);
+	/** Stand still (brakes to a stop). */
+	void SetBehaviorHold();
+	/** Back to following the Route. */
+	void ClearBehaviorControl();
+	bool IsUnderBehaviorControl() const { return BehaviorMode != EBehaviorMode::None; }
+	/** The last goal set was reached (until a new goal is set). */
+	bool HasReachedBehaviorGoal() const { return bBehaviorGoalReached; }
+	/** World position on the ground at lat/lon. */
+	bool GeoToGroundWorld(double Lat, double Lon, FVector& OutWorld) const;
+	/** Ground under a world position (Z replaced). */
+	bool GroundUnder(const FVector& World, FVector& OutWorld) const;
+	float GetCurrentSpeedMps() const { return CurrentSpeedMps; }
+	double GetTravelYawDeg() const { return TravelYawDeg; }
+
 	/** One fixed simulation step - called by UScenarioClockSubsystem. */
 	void SimStep(double StepSeconds, double SimTimeNow);
 
@@ -211,6 +229,15 @@ private:
 	 * Walkable surfaces (flatter than MaxSlopeDeg) and bumps below StepHeightCm are not obstacles.
 	 */
 	double SweepAhead(const FVector& Pivot, double BodyYaw, const FVector& MoveDir, double LookCm, FString& OutHitName) const;
+
+	enum class EBehaviorMode : uint8 { None, Goal, Hold };
+	EBehaviorMode BehaviorMode = EBehaviorMode::None;
+	FVector BehaviorGoal = FVector::ZeroVector;
+	FVector PlannedBehaviorGoal = FVector::ZeroVector;
+	float BehaviorSpeedMps = 0.f;
+	float BehaviorArriveM = 1.5f;
+	bool bBehaviorGoalReached = false;
+	double NextBehaviorReplanTime = 0.0;
 
 	FTransform InitialTransform;
 	/** Body rotation relative to the travel frame (keeps import axis corrections such as a 90 deg roll). */

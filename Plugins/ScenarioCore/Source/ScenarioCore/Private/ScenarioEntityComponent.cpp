@@ -191,14 +191,34 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 	LastSimTime = SimTimeNow;
 
 	AActor* Owner = GetOwner();
-	if (!Owner || Route.Num() == 0 || bRouteComplete)
+	if (!Owner)
+		return;
+
+	// a behaviour (6.1) holding the entity: brake to a stop where it is
+	if (BehaviorMode == EBehaviorMode::Hold)
+	{
+		CurrentSpeedMps = static_cast<float>(FMath::Max(0.0, CurrentSpeedMps - BrakeDecelMps2 * StepSeconds));
+		if (CurrentSpeedMps > 0.f)
+		{
+			const FVector Ahead = FRotator(0.0, TravelYawDeg, 0.0).Vector() * CurrentSpeedMps * 100.0 * StepSeconds;
+			FVector Next = Owner->GetActorLocation() + FVector(Ahead.X, Ahead.Y, 0.0), Ground;
+			if (GroundUnder(Next, Ground))
+				Next.Z = Ground.Z + GroundClearanceCm;
+			Owner->SetActorLocation(Next, false, nullptr, ETeleportType::None);
+		}
+		return;
+	}
+	const bool bGoal = BehaviorMode == EBehaviorMode::Goal;
+	if (!bGoal && (Route.Num() == 0 || bRouteComplete))
 	{
 		CurrentSpeedMps = 0.f;
 		return;
 	}
 
 	FVector Target;
-	if (!GetWaypointWorld(TargetIndex, Target))
+	if (bGoal)
+		Target = BehaviorGoal;
+	else if (!GetWaypointWorld(TargetIndex, Target))
 	{
 		CurrentSpeedMps = 0.f;
 		return;
@@ -209,7 +229,13 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 	const FVector2D ToTarget = FVector2D(Target.X, Target.Y) - Pos;
 	const double Distance = ToTarget.Size();
 
-	if (Distance <= ArrivalRadiusM * 100.0)
+	if (bGoal && Distance <= BehaviorArriveM * 100.0)
+	{
+		bBehaviorGoalReached = true;
+		CurrentSpeedMps = 0.f;
+		return;
+	}
+	if (!bGoal && Distance <= ArrivalRadiusM * 100.0)
 	{
 		++TargetIndex;
 		if (TargetIndex >= Route.Num())
@@ -232,7 +258,20 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 	FVector Steer = Target;
 	if (bUsePathPlanning)
 	{
-		if (PlannedForWaypoint != TargetIndex)
+		if (bGoal)
+		{
+			// a moving goal (escort): plan again when it has moved, at most twice a second
+			constexpr int32 GoalKey = -2;
+			const bool bMoved = FVector::Dist2D(PlannedBehaviorGoal, BehaviorGoal) > FMath::Max(500.0, 0.15 * Distance);
+			if (PlannedForWaypoint != GoalKey || (bMoved && SimTimeNow >= NextBehaviorReplanTime))
+			{
+				PlanPathTo(Location, Target);
+				PlannedForWaypoint = GoalKey;
+				PlannedBehaviorGoal = BehaviorGoal;
+				NextBehaviorReplanTime = SimTimeNow + 0.5;
+			}
+		}
+		else if (PlannedForWaypoint != TargetIndex)
 			PlanPathTo(Location, Target);
 		if (bPathValid)
 		{
@@ -256,7 +295,7 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 
 	// slow down while the body is still far from facing the waypoint
 	const double TurnFactor = FMath::Clamp(1.0 - FMath::Abs(YawError) / 120.0, 0.2, 1.0);
-	double TargetSpeed = SpeedMps * TurnFactor;
+	double TargetSpeed = (bGoal ? BehaviorSpeedMps : SpeedMps) * TurnFactor;
 
 	// obstacle look-ahead: brake so the body stops StopMarginM before anything ahead
 	const FVector2D MoveDir2D = ToSteer / SteerDistance;
@@ -316,6 +355,55 @@ void UScenarioEntityComponent::SimStep(double StepSeconds, double SimTimeNow)
 
 	Owner->SetActorLocationAndRotation(NewLocation, MakeBodyRotation(TravelYawDeg, SmoothedUp, true),
 		/*bSweep=*/false, /*OutSweepHitResult=*/nullptr, ETeleportType::None);
+}
+
+void UScenarioEntityComponent::SetBehaviorGoal(const FVector& WorldGoal, float GoalSpeedMps, float ArriveM)
+{
+	if (BehaviorMode != EBehaviorMode::Goal)
+		InvalidatePath();
+	if (BehaviorMode != EBehaviorMode::Goal || FVector::Dist2D(WorldGoal, BehaviorGoal) > ArriveM * 100.0)
+		bBehaviorGoalReached = false;
+	BehaviorMode = EBehaviorMode::Goal;
+	BehaviorGoal = WorldGoal;
+	BehaviorSpeedMps = FMath::Clamp(GoalSpeedMps, 0.f, 100.f);
+	BehaviorArriveM = FMath::Max(0.3f, ArriveM);
+}
+
+void UScenarioEntityComponent::SetBehaviorHold()
+{
+	if (BehaviorMode != EBehaviorMode::Hold)
+		InvalidatePath();
+	BehaviorMode = EBehaviorMode::Hold;
+}
+
+void UScenarioEntityComponent::ClearBehaviorControl()
+{
+	if (BehaviorMode == EBehaviorMode::None)
+		return;
+	BehaviorMode = EBehaviorMode::None;
+	bBehaviorGoalReached = false;
+	InvalidatePath(); // the route's path is planned again from where the entity is now
+}
+
+bool UScenarioEntityComponent::GroundUnder(const FVector& World, FVector& OutWorld) const
+{
+	FVector Ground, Normal;
+	if (!TraceGround(FVector(World.X, World.Y, ScenarioWaypointProbeZ), Ground, Normal))
+		return false;
+	OutWorld = FVector(World.X, World.Y, Ground.Z);
+	return true;
+}
+
+bool UScenarioEntityComponent::GeoToGroundWorld(double Lat, double Lon, FVector& OutWorld) const
+{
+	const AGeoreferenceActor* Geo = URealscapeGeoLibrary::GetGeoreference(this);
+	if (!Geo)
+		return false;
+	OutWorld = Geo->GeoToWorld(Lat, Lon, Geo->OriginAlt);
+	FVector Ground;
+	if (GroundUnder(OutWorld, Ground))
+		OutWorld = Ground;
+	return true;
 }
 
 bool UScenarioEntityComponent::AddWaypointWorld(const FVector& WorldLocation)
@@ -461,6 +549,8 @@ void UScenarioEntityComponent::ResetEntity()
 	BlockedBy.Reset();
 	ObstacleDistanceM = -1.f;
 	SmoothedUp = FVector::UpVector;
+	BehaviorMode = EBehaviorMode::None;
+	bBehaviorGoalReached = false;
 	InvalidatePath();
 }
 

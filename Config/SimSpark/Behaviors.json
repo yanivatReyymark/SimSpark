@@ -1,0 +1,27 @@
+{
+  "_about": "SimSpark behaviours (plan 6.1). Read when Play starts - edit and press Play again, no rebuild. A routine runs on its own whenever the entity has no order; an order from the operator (or from another activity) takes over until it ends or is cancelled. Parameters left out of an order come from 'defaults'.",
+  "version": 1,
+
+  "routines": {
+    "_about": "Routine per entity type ('*' = any other). kind 'none': the entity just follows its route.",
+    "Person": { "kind": "roam" },
+    "Human": { "kind": "roam" },
+    "Pedestrian": { "kind": "roam" },
+    "*": { "kind": "none" }
+  },
+
+  "orders": {
+    "_about": "Which orders the operator may give, by mobility profile (Mobility.json).",
+    "road": ["moveTo", "hold", "escort", "shuttle"],
+    "offroad": ["moveTo", "hold", "escort", "shuttle", "roam"],
+    "foot": ["moveTo", "hold", "escort", "shuttle", "roam"]
+  },
+
+  "defaults": {
+    "moveTo": { "speedFactor": 1.0, "arriveM": 2.0 },
+    "hold": { "seconds": 0 },
+    "escort": { "gapM": 15, "toleranceM": 3, "maxSpeedFactor": 1.6, "catchUpSeconds": 4 },
+    "shuttle": { "dwellSeconds": 5 },
+    "roam": { "radiusM": 35, "minLegM": 8, "pauseMinS": 3, "pauseMaxS": 12, "speedMps": 1.3, "onlyWithoutRoute": true }
+  }
+}

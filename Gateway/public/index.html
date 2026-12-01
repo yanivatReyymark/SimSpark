@@ -113,6 +113,18 @@
         <select class="op" id="mobility"></select>
         <span class="dim" id="pathStatus" dir="ltr"></span>
       </div>
+      <h3 data-i18n="sec.behavior">Behaviour</h3>
+      <div class="row">
+        <label class="chk" data-i18n-title="beh.routineTip" title="What it does on its own when it has no order"><input class="op" type="checkbox" id="routineOn"> <span data-i18n="beh.routine">Own behaviour</span></label>
+        <span class="dim" id="routineKind"></span>
+      </div>
+      <div class="row"><span id="behaviorDetail" dir="auto"></span></div>
+      <div class="row order-buttons" id="orderButtons"></div>
+      <div class="row" id="orderTargetRow" hidden>
+        <span class="dim" data-i18n="beh.target">Whom</span><select id="orderTarget"></select>
+        <button class="op primary" id="orderTargetGo" data-i18n="beh.go">Go</button>
+        <button id="orderTargetCancel" data-i18n="beh.back">Back</button>
+      </div>
       <h3 data-i18n="sec.route">Route</h3>
       <table id="route"><thead><tr><th>#</th><th>lat</th><th>lon</th><th></th></tr></thead><tbody></tbody></table>
       <div class="row"><button class="op" id="clearRoute" data-i18n="sel.clearRoute">Clear route</button><span class="dim" data-i18n="sel.addHint">Add points on the map</span></div>

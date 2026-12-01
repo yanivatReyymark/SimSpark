@@ -1,5 +1,6 @@
 #include "ScenarioClockSubsystem.h"
 #include "ScenarioMobility.h"
+#include "ScenarioBehavior.h"
 
 #include "ScenarioEntityComponent.h"
 
@@ -51,6 +52,10 @@ void UScenarioClockSubsystem::Tick(float DeltaTime)
 		Accumulator -= FixedStep;
 		SimTime += FixedStep;
 
+		// behaviours (6.1) decide where each entity goes this step, then the entities move
+		if (UScenarioBehaviorSubsystem* Behavior = GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>())
+			Behavior->Step(FixedStep, SimTime);
+
 		for (const TWeakObjectPtr<UScenarioEntityComponent>& Weak : Entities)
 		{
 			if (UScenarioEntityComponent* Entity = Weak.Get())
@@ -82,6 +87,8 @@ void UScenarioClockSubsystem::Stop()
 	RunState = EScenarioRunState::Stopped;
 	SimTime = 0.0;
 	Accumulator = 0.0;
+	if (UScenarioBehaviorSubsystem* Behavior = GetWorld() ? GetWorld()->GetSubsystem<UScenarioBehaviorSubsystem>() : nullptr)
+		Behavior->ResetAll();
 
 	for (const TWeakObjectPtr<UScenarioEntityComponent>& Weak : Entities)
 	{

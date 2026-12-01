@@ -52,6 +52,24 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(600);
   ok('profile change sent', gen.received.some((m) => m.type === 'entity.setMotion' && m.body.mobility === 'foot'));
   ok('path status shown: ' + (await page.$eval('#pathStatus', (e) => e.textContent)), (await page.$eval('#pathStatus', (e) => e.textContent)).startsWith('foot'));
+  // behaviour (6.1): a button per allowed order; point orders take the next map click
+  const btns = await page.$$eval('#orderButtons button', (b) => b.map((x) => x.textContent));
+  ok('order buttons: ' + JSON.stringify(btns), btns.length === 5);
+  await page.click('#orderButtons button:nth-child(2)'); // hold
+  await page.waitForTimeout(500);
+  ok('hold ordered', gen.received.some((m) => m.type === 'entity.order' && m.body.kind === 'hold'));
+  await page.click('#orderButtons button:nth-child(1)'); // moveTo -> click on the map
+  await page.waitForTimeout(300);
+  const box = await page.$eval('#map', (e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  await page.mouse.click(box.x + 40, box.y + 30);
+  await page.waitForTimeout(600);
+  const mv = gen.received.find((m) => m.type === 'entity.order' && m.body.kind === 'moveTo');
+  ok('moveTo ordered at the clicked point: ' + JSON.stringify(mv && mv.body), !!mv && typeof mv.body.lat === 'number');
+  ok('the click did not add a waypoint too', gen.received.filter((m) => m.type === 'route.add').length === 0);
+  await page.click('#orderButtons button:last-child'); // cancel
+  await page.waitForTimeout(400);
+  ok('cancel sent', gen.received.some((m) => m.type === 'entity.cancelOrder'));
+  await page.uncheck('#routineOn').catch(() => {});
   await page.screenshot({ path: '/tmp/route-test.png' });
   await browser.close();
   await gw.stop?.();

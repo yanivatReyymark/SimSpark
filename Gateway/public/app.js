@@ -16,10 +16,7 @@ const canOperate = () => ROLES.indexOf(me.role) >= ROLES.indexOf("operator");
 const mapView = new SimSparkMap.MapView($("map"), {
   canEdit: canOperate,
   onSelect: (id) => select(id),
-  onAddPoint: (lat, lon) => {
-    if (!selected) return log("err", "select an entity first");
-    send("route.add", { entityId: selected, lat, lon });
-  },
+  onAddPoint: (lat, lon) => mapPoint(lat, lon),
   onMovePoint: (id, index, lat, lon) => send("route.move", { entityId: id, index, lat, lon }),
   onWaypointMenu: (id, index, point) => waypointMenu(id, index, point),
   onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
@@ -43,10 +40,7 @@ async function toggle3D(on = !in3d) {
       view3d = new mod.View3D($("view3d"), {
         canEdit: canOperate,
         onSelect: (id) => select(id),
-        onAddPoint: (lat, lon) => {
-          if (!selected) return log("err", "select an entity first");
-          send("route.add", { entityId: selected, lat, lon });
-        },
+        onAddPoint: (lat, lon) => mapPoint(lat, lon),
         onMovePoint: (id, index, lat, lon) => send("route.move", { entityId: id, index, lat, lon }),
         onWaypointMenu: (id, index, point) => waypointMenu(id, index, point),
         onCursor: (g) => ($("cursor").textContent = `${g.lat.toFixed(7)}, ${g.lon.toFixed(7)}`),
@@ -252,7 +246,22 @@ $("mapSel").onchange = (e) => useMap(maps.find((m) => m.id === e.target.value));
 $("fit").onclick = () => (in3d && view3d ? view3d.fit() : mapView.fit());
 $("follow").onchange = (e) => mapView.setFollow(e.target.checked);
 
+// A click on the map in "add" mode: a waypoint, or the point of an order waiting for one (moveTo)
+let pendingOrder = null;
+function mapPoint(lat, lon) {
+  if (!selected) return log("err", "select an entity first");
+  if (pendingOrder) {
+    send("entity.order", { entityId: selected, kind: pendingOrder, lat, lon });
+    pendingOrder = null;
+    setMode("pan");
+    renderOrders(true);
+    return;
+  }
+  send("route.add", { entityId: selected, lat, lon });
+}
+
 function setMode(mode) {
+  if (mode !== "add" && pendingOrder) { pendingOrder = null; renderOrders(true); }
   mapView.setMode(mode);
   if (view3d) view3d.setMode(mode);
   sendUeEdit();
@@ -591,6 +600,7 @@ function syncControls(force) {
   $("pathPlanning").checked = !!m.usePathPlanning;
   $("avoidObstacles").checked = !!m.avoidObstacles;
   $("loopRoute").checked = !!m.loopRoute;
+  renderOrders(force);
   // mobility profiles come with the scenario (Config/SimSpark/Mobility.json in Unreal)
   const sel = $("mobility");
   const profiles = (scenario && scenario.mobilityProfiles) || [];
@@ -603,6 +613,71 @@ function syncControls(force) {
   if (m.mobility && document.activeElement !== sel) sel.value = m.mobility;
   $("pathStatus").textContent = m.pathStatus || "";
 }
+
+// ---- behaviour (6.1): own routine on/off, the order running, and a button per order it may get
+const behaviorLabel = (kind) => {
+  const info = ((scenario && scenario.behaviorKinds) || []).find((k) => k.kind === kind);
+  return I18N.t("beh." + kind, info ? info.label : kind);
+};
+let ordersKey = "";
+function renderOrders(force) {
+  const e = entities[selected];
+  const b = (e && e.behavior) || null;
+  const box = $("orderButtons");
+  if (!b) {
+    box.replaceChildren();
+    $("routineKind").textContent = "";
+    $("behaviorDetail").textContent = "";
+    ordersKey = "";
+    return;
+  }
+  $("routineOn").checked = !!b.routineOn;
+  $("routineOn").disabled = b.routine === "none" || !canOperate();
+  $("routineKind").textContent = b.routine === "none" ? I18N.t("beh.noRoutine", "(follows its route)") : behaviorLabel(b.routine);
+  $("behaviorDetail").textContent = pendingOrder ? I18N.t("beh.pickPoint", "Click the point on the map") : b.detail || "";
+  const key = [selected, (b.orders || []).join(","), b.order, pendingOrder, canOperate()].join("|");
+  if (!force && key === ordersKey) return;
+  ordersKey = key;
+  const kinds = (scenario && scenario.behaviorKinds) || [];
+  const buttons = (b.orders || []).map((kind) => {
+    const info = kinds.find((k) => k.kind === kind) || { kind, needs: "none" };
+    const btn = document.createElement("button");
+    btn.className = "op" + (b.order === kind || pendingOrder === kind ? " on" : "");
+    btn.textContent = behaviorLabel(kind);
+    btn.disabled = !canOperate();
+    btn.onclick = () => giveOrder(info);
+    return btn;
+  });
+  const cancel = document.createElement("button");
+  cancel.className = "op";
+  cancel.textContent = I18N.t("beh.cancel", "Cancel order");
+  cancel.disabled = !canOperate() || !b.order;
+  cancel.onclick = () => send("entity.cancelOrder", { entityId: selected });
+  box.replaceChildren(...buttons, cancel);
+}
+function giveOrder(info) {
+  $("orderTargetRow").hidden = true;
+  if (info.needs === "point") {
+    pendingOrder = info.kind;
+    setMode("add");
+    pendingOrder = info.kind; // setMode leaves it alone in "add"
+    renderOrders(true);
+    return;
+  }
+  if (info.needs === "entity") {
+    const others = Object.keys(entities).filter((id) => id !== selected).sort();
+    $("orderTarget").replaceChildren(...others.map((id) => new Option(entities[id].foreign ? `${id} (${entities[id].ownerId || "foreign"})` : id, id)));
+    $("orderTargetRow").hidden = false;
+    $("orderTargetGo").onclick = () => {
+      send("entity.order", { entityId: selected, kind: info.kind, targetId: $("orderTarget").value });
+      $("orderTargetRow").hidden = true;
+    };
+    return;
+  }
+  send("entity.order", { entityId: selected, kind: info.kind });
+}
+$("orderTargetCancel").onclick = () => ($("orderTargetRow").hidden = true);
+$("routineOn").onchange = (e) => send("entity.setRoutine", { entityId: selected, on: e.target.checked });
 
 function renderRoute() {
   const tbody = $("route").tBodies[0];

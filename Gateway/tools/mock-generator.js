@@ -11,18 +11,20 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
   const received = [];
   const clients = new Set();
   let state = 'Stopped', simTime = 0, timeScale = 1, streamMode = false;
-  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', route: [{ lat: 32.555, lon: 35.033 }] };
+  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', order: '', routineOn: true, route: [{ lat: 32.555, lon: 35.033 }] };
 
   const scenarioDoc = () => ({
     format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
     entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, route: entity.route.map((p) => ({ ...p })) }],
     mobilityProfiles: [{ name: 'road', label: 'Road vehicle' }, { name: 'offroad', label: 'Off-road vehicle' }, { name: 'foot', label: 'Person on foot' }],
+    behaviorKinds: [{ kind: 'moveTo', label: 'Move to', needs: 'point' }, { kind: 'hold', label: 'Hold', needs: 'none' }, { kind: 'escort', label: 'Escort', needs: 'entity' }, { kind: 'shuttle', label: 'Shuttle on route', needs: 'none' }, { kind: 'roam', label: 'Roam around', needs: 'none' }],
   });
   const entityState = () => ({
     entityId: entity.id, entityType: 'GroundVehicle', ownerId: 'generator', seq: 0, simTime,
     lat: entity.lat, lon: entity.lon, alt: 115, headingDeg: 90, speedMps: state === 'Running' ? entity.cruise : 0,
     route: { index: 0, count: entity.route.length, complete: false },
     motion: { blocked: false, cruiseMps: entity.cruise, usePathPlanning: true, avoidObstacles: true, loopRoute: false, mobility: entity.mobility, pathStatus: entity.mobility + ' path: 5 pts, 120 m' },
+    behavior: { routine: 'none', routineOn: entity.routineOn, order: entity.order, detail: entity.order, orders: ['moveTo', 'hold', 'escort', 'shuttle'] },
   });
   const clock = () => ({ state, simTime, timeScale, fixedStepHz: 60, masterId: 'generator' });
   const envelope = (type, body, id) => JSON.stringify(Object.assign({ v: 1, type, ts: Date.now(), body }, id ? { id } : {}));
@@ -75,6 +77,9 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           streamMode = b.on !== false;
           return ack({ on: streamMode });
         case 'view.edit': return ack({ addPoints: !!b.addPoints && !!b.entityId });
+        case 'entity.order': entity.order = b.kind; return ack();
+        case 'entity.cancelOrder': entity.order = ''; return ack();
+        case 'entity.setRoutine': entity.routineOn = !!b.on; return ack();
         case 'view.keyboard': return ack({ refocused: false });
         default: return ws.send(envelope('error', { code: 'bad_request', message: `unknown command '${msg.type}'` }, msg.id));
       }
