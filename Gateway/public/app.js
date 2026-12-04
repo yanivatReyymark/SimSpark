@@ -248,7 +248,15 @@ $("follow").onchange = (e) => mapView.setFollow(e.target.checked);
 
 // A click on the map in "add" mode: a waypoint, or the point of an order waiting for one (moveTo)
 let pendingOrder = null;
+let pendingAdd = null; // id of the entity to copy, waiting for a click on the map
 function mapPoint(lat, lon) {
+  if (pendingAdd) {
+    send("entity.add", { copyOf: pendingAdd, lat, lon, headingDeg: 0 });
+    pendingAdd = null;
+    setMode("pan");
+    $("addEntity").classList.remove("on");
+    return;
+  }
   if (!selected) return log("err", "select an entity first");
   if (pendingOrder) {
     send("entity.order", { entityId: selected, kind: pendingOrder, lat, lon });
@@ -262,6 +270,7 @@ function mapPoint(lat, lon) {
 
 function setMode(mode) {
   if (mode !== "add" && pendingOrder) { pendingOrder = null; renderOrders(true); }
+  if (mode !== "add" && pendingAdd) { pendingAdd = null; $("addEntity").classList.remove("on"); }
   mapView.setMode(mode);
   if (view3d) view3d.setMode(mode);
   sendUeEdit();
@@ -524,6 +533,7 @@ function handle(msg) {
     case "ack":
       log("in", `← ok ${b.command}${b.message ? ": " + b.message : ""}`);
       if (b.command === "scenario.save") snapshotRoutes();
+      if (b.command === "entity.add" && b.entityId) select(b.entityId);
       if (b.command === "scenario.load") savedRoutes = null; // the next scenario message is the loaded file
       if (b.scenarios) fillFiles(b.scenarios);
       break;
@@ -550,7 +560,9 @@ function applyState(b) {
     const tr = document.createElement("tr");
     tr.dataset.id = e.entityId;
     if (e.entityId === selected) tr.className = "sel";
-    const cells = [e.entityId + (routeDirty(e.entityId) ? " *" : ""), e.speedMps.toFixed(1), r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
+    const unsaved = isUnsavedEntity(e.entityId);
+    if (unsaved) tr.classList.add("unsaved");
+    const cells = [e.entityId + (unsaved || routeDirty(e.entityId) ? " *" : ""), e.speedMps.toFixed(1), r.count ? `${r.index + 1}/${r.count}` : "-", m.blocked ? `BLOCKED ${m.blockedBy}` : r.complete ? "complete" : m.pathStatus || ""];
     cells.forEach((t, i) => {
       const td = document.createElement("td");
       td.textContent = t;
@@ -559,6 +571,18 @@ function applyState(b) {
     });
     tbody.appendChild(tr);
   }
+  // removed during Play and not saved yet: shown struck through until the scenario is saved
+  for (const id of (scenario && scenario.removedUnsaved) || []) {
+    const tr = document.createElement("tr");
+    tr.className = "removed";
+    [id + " *", "", "", I18N.t("ent.removedUnsaved", "removed - not saved")].forEach((t) => {
+      const td = document.createElement("td");
+      td.textContent = t;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  }
+  updateUnsavedNotes();
   views((v) => v.setState(b.entities || []));
   window.dispatchEvent(new CustomEvent("simspark:state"));
   fillEntitySelect(Object.keys(entities));
@@ -570,6 +594,59 @@ $("entities").tBodies[0].addEventListener("pointerdown", (ev) => {
   const tr = ev.target.closest("tr");
   if (tr && tr.dataset.id) select(tr.dataset.id);
 });
+
+// ---- entities added / removed during Play: marked with * until the scenario is saved
+function isUnsavedEntity(id) {
+  const e = ((scenario && scenario.entities) || []).find((x) => x.id === id);
+  return !!(e && e.unsaved);
+}
+function updateUnsavedNotes() {
+  const ents = (scenario && scenario.entities) || [];
+  const added = ents.filter((e) => e.unsaved).length;
+  const removed = ((scenario && scenario.removedUnsaved) || []).length;
+  const routes = ents.filter((e) => routeDirty(e.id)).length;
+  const parts = [];
+  if (added) parts.push(I18N.t("ent.nAdded", "{n} added").replace("{n}", added));
+  if (removed) parts.push(I18N.t("ent.nRemoved", "{n} removed").replace("{n}", removed));
+  if (routes) parts.push(I18N.t("ent.nRoutes", "{n} routes changed").replace("{n}", routes));
+  const text = parts.length ? "* " + I18N.t("ent.unsaved", "Not saved") + ": " + parts.join(", ") : "";
+  $("unsavedNote").textContent = added || removed ? text : "";
+  $("saveDirty").textContent = text;
+  // templates: any entity of the scenario can be copied
+  const sel = $("addTemplate");
+  const ids = ents.map((e) => e.id);
+  if (sel.dataset.key !== ids.join("|")) {
+    const keep = sel.value;
+    sel.dataset.key = ids.join("|");
+    sel.replaceChildren(...ids.map((id) => new Option(id, id)));
+    if (ids.includes(keep)) sel.value = keep;
+    else if (selected && ids.includes(selected)) sel.value = selected;
+  }
+}
+$("addEntity").onclick = () => {
+  if (!$("addTemplate").value) return;
+  pendingAdd = $("addTemplate").value;
+  setMode("add");
+  pendingAdd = $("addTemplate").value; // setMode keeps it in "add"
+  $("addEntity").classList.add("on");
+  log("in", I18N.t("ent.clickMap", "Click on the map where to put it"));
+};
+let removeArmedFor = null;
+$("removeEntity").onclick = () => {
+  if (!selected) return;
+  // two clicks: the first arms the button for 3 s
+  if (removeArmedFor !== selected) {
+    removeArmedFor = selected;
+    $("removeEntity").classList.add("armed");
+    $("removeEntity").textContent = I18N.t("ent.removeConfirm", "Click again to remove") + ` ${selected}`;
+    setTimeout(() => { removeArmedFor = null; $("removeEntity").classList.remove("armed"); $("removeEntity").textContent = I18N.t("ent.remove", "Remove from the scenario"); }, 3000);
+    return;
+  }
+  send("entity.remove", { entityId: selected });
+  removeArmedFor = null;
+  $("removeEntity").classList.remove("armed");
+  $("removeEntity").textContent = I18N.t("ent.remove", "Remove from the scenario");
+};
 
 function fillEntitySelect(ids) {
   const sel = $("entitySel");

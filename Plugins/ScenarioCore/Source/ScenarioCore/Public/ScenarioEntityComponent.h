@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Entity")
 	FString EntityType = TEXT("GroundVehicle");
 
+	/** Added during Play as a copy of this entity (id); saved so loading can add it again. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Scenario|Entity")
+	FString CopiedFrom;
+
 	/** Cruise speed along the route (m/s). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario|Motion", meta = (ClampMin = "0", ClampMax = "100"))
 	float SpeedMps = 8.f;

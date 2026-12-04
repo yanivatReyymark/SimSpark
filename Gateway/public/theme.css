@@ -246,6 +246,11 @@ body.rtl .entity-card, body.rtl .wp-editor { direction: rtl; }
 #route tr.changed td:first-child { color: var(--c-warn); font-weight: 700; white-space: nowrap; }
 #route tr.changed input { border-color: var(--c-warn); }
 #route tr.changed td[colspan] { color: var(--c-warn); }
+.shell .ent-add { gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.shell #entities tr.removed td { text-decoration: line-through; opacity: .6; }
+.shell #entities tr.unsaved td:first-child { color: var(--c-warn); font-weight: 600; }
+.shell button.danger { color: #ff8a80; }
+.shell button.armed { background: #8b1e1e; color: #fff; }
 .shell .order-buttons { flex-wrap: wrap; gap: 6px; }
 .shell .order-buttons button.on { outline: 2px solid var(--c-warn); }
 .shell .route-save { align-items: center; gap: 8px; flex-wrap: wrap; }

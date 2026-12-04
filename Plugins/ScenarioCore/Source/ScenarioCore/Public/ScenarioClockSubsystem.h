@@ -62,6 +62,15 @@ public:
 	/** Valid registered entities, in registration order. */
 	TArray<UScenarioEntityComponent*> GetEntities() const;
 
+	// ---- entities added / removed during Play and not saved yet (cleared by scenario save / load)
+	void NoteEntityAdded(const FString& Id);
+	void NoteEntityRemoved(const FString& Id);
+	void ClearUnsavedEntityChanges();
+	bool IsEntityUnsaved(const FString& Id) const { return UnsavedAdded.Contains(Id); }
+	const TArray<FString>& GetUnsavedRemoved() const { return UnsavedRemoved; }
+	/** Changes whenever the lists above change (so the scenario is sent again). */
+	int32 GetEntityChangeGeneration() const { return EntityChangeGeneration; }
+
 private:
 	EScenarioRunState RunState = EScenarioRunState::Stopped;
 	double SimTime = 0.0;
@@ -73,4 +82,7 @@ private:
 	static constexpr int32 MaxStepsPerFrame = 32;
 
 	TArray<TWeakObjectPtr<UScenarioEntityComponent>> Entities;
+	TSet<FString> UnsavedAdded;
+	TArray<FString> UnsavedRemoved;
+	int32 EntityChangeGeneration = 0;
 };

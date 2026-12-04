@@ -484,6 +484,46 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 	}
 
 	// ---- entity / route
+	// ---- entities added / removed during Play (kept by saving the scenario)
+	if (Type == TEXT("entity.add"))
+	{
+		if (!Requires(TEXT("operator"), Error))
+			return Error;
+		FString TemplateId, WantedId;
+		Body->TryGetStringField(TEXT("copyOf"), TemplateId);
+		Body->TryGetStringField(TEXT("id"), WantedId);
+		double Lat = 0.0, Lon = 0.0, Heading = 0.0;
+		if (!Body->TryGetNumberField(TEXT("lat"), Lat) || !Body->TryGetNumberField(TEXT("lon"), Lon))
+			return TEXT("entity.add needs lat and lon");
+		Body->TryGetNumberField(TEXT("headingDeg"), Heading);
+		UScenarioEntityComponent* Template = TemplateId.IsEmpty() ? nullptr : FindEntity(TemplateId);
+		if (!Template)
+			return TemplateId.IsEmpty() ? FString(TEXT("entity.add needs copyOf (an entity to copy)")) : FString::Printf(TEXT("unknown entity '%s'"), *TemplateId);
+		FString Message;
+		UScenarioEntityComponent* New = UScenarioFileLibrary::AddEntityCopy(Template, WantedId, Lat, Lon, static_cast<float>(Heading), Message);
+		if (!New)
+			return Message;
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetStringField(TEXT("entityId"), New->GetResolvedEntityId());
+		OutResult->SetStringField(TEXT("message"), Message);
+		return FString();
+	}
+	if (Type == TEXT("entity.remove"))
+	{
+		if (!Requires(TEXT("operator"), Error))
+			return Error;
+		FString Id;
+		Body->TryGetStringField(TEXT("entityId"), Id);
+		UScenarioEntityComponent* Entity = FindEntity(Id);
+		if (!Entity)
+			return FString::Printf(TEXT("unknown entity '%s'"), *Id);
+		if (!UScenarioFileLibrary::RemoveEntity(Entity))
+			return TEXT("cannot remove it");
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetStringField(TEXT("removed"), Id);
+		return FString();
+	}
+
 	if (Type.StartsWith(TEXT("entity.")) || Type.StartsWith(TEXT("route.")))
 	{
 		if (!Requires(TEXT("operator"), Error))
@@ -967,6 +1007,16 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 	}
 	Json->SetArrayField(TEXT("behaviorKinds"), Kinds);
 
+	// entities added / removed during Play and not saved yet: the web marks them with *
+	const UScenarioClockSubsystem* ChangeClock = GetWorld() ? GetWorld()->GetSubsystem<UScenarioClockSubsystem>() : nullptr;
+	if (ChangeClock)
+	{
+		TArray<TSharedPtr<FJsonValue>> Removed;
+		for (const FString& Id : ChangeClock->GetUnsavedRemoved())
+			Removed.Add(MakeShared<FJsonValueString>(Id));
+		Json->SetArrayField(TEXT("removedUnsaved"), Removed);
+	}
+
 	// routeDirty: the route was changed during Play and not yet kept in the level (route.commit)
 	const TArray<TSharedPtr<FJsonValue>>* Entities = nullptr;
 	if (Json->TryGetArrayField(TEXT("entities"), Entities))
@@ -977,6 +1027,8 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 			FString Id;
 			if (!E.IsValid() || !E->TryGetStringField(TEXT("id"), Id))
 				continue;
+			if (ChangeClock && ChangeClock->IsEntityUnsaved(Id))
+				E->SetBoolField(TEXT("unsaved"), true);
 			if (const UScenarioEntityComponent* Entity = FindEntity(Id))
 			{
 				TArray<FScenarioGeoPoint> LevelRoute;
@@ -1077,7 +1129,8 @@ FString UScenarioApiSubsystem::ComputeScenarioSignature() const
 	if (!Clock)
 		return FString();
 
-	FString Signature = FString::Printf(TEXT("C%d;"), ScenarioApi_CommitGeneration);
+	UScenarioClockSubsystem* SignatureClock = GetWorld() ? GetWorld()->GetSubsystem<UScenarioClockSubsystem>() : nullptr;
+	FString Signature = FString::Printf(TEXT("C%d;E%d;"), ScenarioApi_CommitGeneration, SignatureClock ? SignatureClock->GetEntityChangeGeneration() : 0);
 	for (const UScenarioEntityComponent* Entity : Clock->GetEntities())
 	{
 		Signature += Entity->GetResolvedEntityId();

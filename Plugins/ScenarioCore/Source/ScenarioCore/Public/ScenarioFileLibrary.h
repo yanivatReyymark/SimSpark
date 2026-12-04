@@ -48,6 +48,21 @@ public:
 	/** Applies a ScenarioForge/1 JSON object to the running level (as LoadScenario does after reading the file). */
 	static bool ApplyScenarioJson(const UObject* WorldContextObject, const TSharedPtr<FJsonObject>& Root, const FString& Label, FString& OutMessage);
 
+	/**
+	 * Adds an entity during Play: a copy of Template (its actor class, model and settings) at lat/lon,
+	 * with no route. Id: WantedId if free, else the template's name with the next free number.
+	 */
+	static UScenarioEntityComponent* AddEntityCopy(UScenarioEntityComponent* Template, const FString& WantedId, double Lat, double Lon, float HeadingDeg, FString& OutMessage);
+
+	/** Adds an entity of an actor class (from a scenario file whose template entity is gone). */
+	static UScenarioEntityComponent* AddEntityOfClass(UWorld* World, UClass* ActorClass, const FString& Id, FString& OutMessage);
+
+	/** Removes an entity from the running scenario (its actor is destroyed). */
+	static bool RemoveEntity(UScenarioEntityComponent* Entity);
+
+	/** "Car_01" -> the next free "Car_NN". */
+	static FString MakeUniqueEntityId(UWorld* World, const FString& Base);
+
 	/** <Project>/Saved/Scenarios/ */
 	UFUNCTION(BlueprintPure, Category = "Scenario|File")
 	static FString GetScenarioDirectory();

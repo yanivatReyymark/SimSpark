@@ -12,10 +12,15 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
   const clients = new Set();
   let state = 'Stopped', simTime = 0, timeScale = 1, streamMode = false;
   const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', order: '', routineOn: true, route: [{ lat: 32.555, lon: 35.033 }] };
+  // entities added / removed during the run, until 'saved'
+  let added = [];
+  let removedUnsaved = [];
 
   const scenarioDoc = () => ({
     format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
-    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, route: entity.route.map((p) => ({ ...p })) }],
+    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, route: entity.route.map((p) => ({ ...p })) },
+      ...added.map((a) => ({ id: a.id, type: 'GroundVehicle', speedMps: 8, mobility: 'road', route: [], unsaved: !a.saved, copyOf: a.copyOf }))],
+    removedUnsaved: [...removedUnsaved],
     mobilityProfiles: [{ name: 'road', label: 'Road vehicle' }, { name: 'offroad', label: 'Off-road vehicle' }, { name: 'foot', label: 'Person on foot' }],
     behaviorKinds: [{ kind: 'moveTo', label: 'Move to', needs: 'point' }, { kind: 'hold', label: 'Hold', needs: 'none' }, { kind: 'escort', label: 'Escort', needs: 'entity' }, { kind: 'shuttle', label: 'Shuttle on route', needs: 'none' }, { kind: 'roam', label: 'Roam around', needs: 'none' }],
   });
@@ -72,7 +77,23 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           ack();
           return broadcast(envelope('scenario', scenarioDoc()));
         case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
-        case 'scenario.save': return ack({ message: `Saved ${b.name}` });
+        case 'scenario.save':
+          added.forEach((a) => (a.saved = true));
+          removedUnsaved = [];
+          ack({ message: `Saved ${b.name}` });
+          return broadcast(envelope('scenario', scenarioDoc()));
+        case 'entity.add': {
+          const id = `Car_${String(added.length + 2).padStart(2, '0')}`;
+          added.push({ id, lat: b.lat, lon: b.lon, copyOf: b.copyOf, saved: false });
+          ack({ entityId: id });
+          return broadcast(envelope('scenario', scenarioDoc()));
+        }
+        case 'entity.remove': {
+          const i = added.findIndex((a) => a.id === b.entityId);
+          if (i >= 0) { if (added[i].saved) removedUnsaved.push(b.entityId); added.splice(i, 1); }
+          ack({ removed: b.entityId });
+          return broadcast(envelope('scenario', scenarioDoc()));
+        }
         case 'view.streamMode':
           streamMode = b.on !== false;
           return ack({ on: streamMode });
@@ -95,7 +116,7 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
       simTime += 0.1 * timeScale;
       entity.lon += (entity.cruise * 0.1 * timeScale) / 94000;
     }
-    broadcast(envelope('state', { clock: clock(), entities: [entityState()] }));
+    broadcast(envelope('state', { clock: clock(), entities: [entityState(), ...added.map((a) => ({ ...entityState(), entityId: a.id, lat: a.lat, lon: a.lon, route: { index: 0, count: 0, complete: false } }))] }));
     // like Unreal while its picture is streamed: camera, footprint and where the names are on screen
     if (streamMode)
       broadcast(envelope('view', {

@@ -100,6 +100,10 @@ TSharedPtr<FJsonObject> UScenarioFileLibrary::BuildScenarioJson(const UObject* W
 		E->SetBoolField(TEXT("loopRoute"), Entity->bLoopRoute);
 		E->SetBoolField(TEXT("avoidObstacles"), Entity->bAvoidObstacles);
 		E->SetBoolField(TEXT("usePathPlanning"), Entity->bUsePathPlanning);
+		// what to make it from if the level does not have it (entities added during Play)
+		E->SetStringField(TEXT("class"), Entity->GetOwner()->GetClass()->GetPathName());
+		if (!Entity->CopiedFrom.IsEmpty())
+			E->SetStringField(TEXT("copyOf"), Entity->CopiedFrom);
 		E->SetStringField(TEXT("mobility"), Entity->GetResolvedMobility());
 		E->SetNumberField(TEXT("stepHeightCm"), Entity->StepHeightCm);
 		E->SetNumberField(TEXT("maxSlopeDeg"), Entity->MaxSlopeDeg);
@@ -125,6 +129,8 @@ TSharedPtr<FJsonObject> UScenarioFileLibrary::BuildScenarioJson(const UObject* W
 		EntitiesJson.Add(MakeShared<FJsonValueObject>(E));
 	}
 	Root->SetArrayField(TEXT("entities"), EntitiesJson);
+	// every entity of the scenario is listed: loading adds the missing ones and removes the others
+	Root->SetStringField(TEXT("entitySet"), TEXT("complete"));
 
 	return Root;
 }
@@ -155,6 +161,9 @@ bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const
 		return false;
 	}
 
+	UWorld* World = nullptr;
+	if (UScenarioClockSubsystem* Clock = ScenarioFile_GetClock(WorldContextObject, World))
+		Clock->ClearUnsavedEntityChanges();
 	OutMessage = FString::Printf(TEXT("Saved %d entit%s -> %s"), EntityCount, EntityCount == 1 ? TEXT("y") : TEXT("ies"), *FPaths::GetCleanFilename(Path));
 	UE_LOG(LogTemp, Log, TEXT("Scenario saved: %s"), *Path);
 	return true;
@@ -220,6 +229,60 @@ bool UScenarioFileLibrary::ApplyScenarioJson(const UObject* WorldContextObject, 
 
 	// stop first so the run restarts cleanly from the loaded initial conditions
 	Clock->Stop();
+
+	// The file lists every entity of the scenario ("entitySet": "complete"): entities it does not
+	// have are removed, and entities the level does not have are added (a copy of the entity they
+	// were copied from, else a new actor of their class).
+	FString EntitySet;
+	const bool bComplete = Root->TryGetStringField(TEXT("entitySet"), EntitySet) && EntitySet == TEXT("complete");
+	int32 Added = 0, Removed = 0;
+	const TArray<TSharedPtr<FJsonValue>>* AllJson = nullptr;
+	if (bComplete && Root->TryGetArrayField(TEXT("entities"), AllJson))
+	{
+		TSet<FString> InFile;
+		for (const TSharedPtr<FJsonValue>& Value : *AllJson)
+		{
+			FString Id;
+			if (Value.IsValid() && Value->AsObject().IsValid() && Value->AsObject()->TryGetStringField(TEXT("id"), Id))
+				InFile.Add(Id);
+		}
+		TSet<FString> InLevel;
+		for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+			InLevel.Add(Entity->GetResolvedEntityId());
+
+		for (const TSharedPtr<FJsonValue>& Value : *AllJson)
+		{
+			const TSharedPtr<FJsonObject> E = Value.IsValid() ? Value->AsObject() : nullptr;
+			FString Id, CopyOf, ClassPath;
+			if (!E.IsValid() || !E->TryGetStringField(TEXT("id"), Id) || InLevel.Contains(Id))
+				continue;
+			E->TryGetStringField(TEXT("copyOf"), CopyOf);
+			E->TryGetStringField(TEXT("class"), ClassPath);
+			UScenarioEntityComponent* Template = nullptr;
+			for (UScenarioEntityComponent* Candidate : Clock->GetEntities())
+				if (Candidate->GetResolvedEntityId() == CopyOf)
+					Template = Candidate;
+			FString Why;
+			UScenarioEntityComponent* New = nullptr;
+			if (Template)
+				New = AddEntityCopy(Template, Id, 0.0, 0.0, 0.f, Why);
+			else if (UClass* ActorClass = ClassPath.IsEmpty() ? nullptr : LoadClass<AActor>(nullptr, *ClassPath))
+				New = AddEntityOfClass(World, ActorClass, Id, Why);
+			else
+				Why = TEXT("no entity to copy and no class");
+			if (New)
+			{
+				New->CopiedFrom = CopyOf;
+				InLevel.Add(Id);
+				++Added;
+			}
+			else
+				Warnings.Add(FString::Printf(TEXT("cannot add %s: %s"), *Id, *Why));
+		}
+		for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+			if (!InFile.Contains(Entity->GetResolvedEntityId()) && RemoveEntity(Entity))
+				++Removed;
+	}
 
 	const TArray<UScenarioEntityComponent*> Entities = Clock->GetEntities();
 	int32 Loaded = 0;
@@ -316,11 +379,143 @@ bool UScenarioFileLibrary::ApplyScenarioJson(const UObject* WorldContextObject, 
 		}
 	}
 
+	Clock->ClearUnsavedEntityChanges(); // what is running now is what the file says
 	OutMessage = FString::Printf(TEXT("Loaded %s: %d entit%s"), *Label, Loaded, Loaded == 1 ? TEXT("y") : TEXT("ies"));
+	if (Added || Removed)
+		OutMessage += FString::Printf(TEXT(", %d added, %d removed"), Added, Removed);
 	if (Warnings.Num() > 0)
 		OutMessage += TEXT(" (") + FString::Join(Warnings, TEXT("; ")) + TEXT(")");
 
 	return Missing == 0;
+}
+
+FString UScenarioFileLibrary::MakeUniqueEntityId(UWorld* World, const FString& Base)
+{
+	UScenarioClockSubsystem* Clock = World ? World->GetSubsystem<UScenarioClockSubsystem>() : nullptr;
+	TSet<FString> Taken;
+	if (Clock)
+		for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+			Taken.Add(Entity->GetResolvedEntityId());
+	// "Car_01" -> "Car"
+	FString Stem = Base;
+	int32 Cut = Stem.Len();
+	while (Cut > 0 && FChar::IsDigit(Stem[Cut - 1]))
+		--Cut;
+	Stem.LeftInline(Cut);
+	Stem.RemoveFromEnd(TEXT("_"));
+	if (Stem.IsEmpty())
+		Stem = TEXT("Entity");
+	for (int32 N = 1; N < 10000; ++N)
+	{
+		const FString Id = FString::Printf(TEXT("%s_%02d"), *Stem, N);
+		if (!Taken.Contains(Id))
+			return Id;
+	}
+	return Stem + TEXT("_") + FGuid::NewGuid().ToString().Left(6);
+}
+
+namespace
+{
+	/** The entity component of a newly spawned actor; one is added (copying Template) if it has none. */
+	UScenarioEntityComponent* ScenarioFile_EntityOf(AActor* Actor, const UScenarioEntityComponent* Template)
+	{
+		if (UScenarioEntityComponent* Existing = Actor->FindComponentByClass<UScenarioEntityComponent>())
+			return Existing;
+		UScenarioEntityComponent* Component = Template
+			? NewObject<UScenarioEntityComponent>(Actor, Template->GetClass(), NAME_None, RF_NoFlags, const_cast<UScenarioEntityComponent*>(Template))
+			: NewObject<UScenarioEntityComponent>(Actor);
+		Actor->AddInstanceComponent(Component);
+		Component->RegisterComponent(); // begins play: registers with the clock
+		return Component;
+	}
+}
+
+UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityComponent* Template, const FString& WantedId, double Lat, double Lon, float HeadingDeg, FString& OutMessage)
+{
+	AActor* TemplateActor = Template ? Template->GetOwner() : nullptr;
+	UWorld* World = TemplateActor ? TemplateActor->GetWorld() : nullptr;
+	UScenarioClockSubsystem* Clock = World ? World->GetSubsystem<UScenarioClockSubsystem>() : nullptr;
+	if (!Clock)
+	{
+		OutMessage = TEXT("no entity to copy (not in Play?)");
+		return nullptr;
+	}
+	FString Id = WantedId.TrimStartAndEnd();
+	for (UScenarioEntityComponent* Entity : Clock->GetEntities())
+		if (!Id.IsEmpty() && Entity->GetResolvedEntityId() == Id)
+			Id.Reset(); // taken
+	if (Id.IsEmpty())
+		Id = MakeUniqueEntityId(World, Template->GetResolvedEntityId());
+
+	// next to the template first; it is moved to lat/lon right after
+	FActorSpawnParameters Params;
+	Params.Template = TemplateActor;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FTransform At(TemplateActor->GetActorRotation(), TemplateActor->GetActorLocation() + FVector(0.0, 0.0, 300.0));
+	AActor* Actor = World->SpawnActor(TemplateActor->GetClass(), &At, Params);
+	if (!Actor)
+	{
+		OutMessage = TEXT("spawn failed");
+		return nullptr;
+	}
+	UScenarioEntityComponent* Entity = ScenarioFile_EntityOf(Actor, Template);
+	Entity->EntityId = Id;
+	Entity->CopiedFrom = Template->CopiedFrom.IsEmpty() ? Template->GetResolvedEntityId() : Template->CopiedFrom;
+	Entity->ClearRoute();
+#if WITH_EDITOR
+	Actor->SetActorLabel(Id);
+#endif
+	if (Lat != 0.0 || Lon != 0.0)
+		Entity->SetStartPose(Lat, Lon, HeadingDeg);
+	else
+		Entity->ResetEntity();
+	Clock->NoteEntityAdded(Id);
+	OutMessage = FString::Printf(TEXT("added %s (copy of %s)"), *Id, *Entity->CopiedFrom);
+	UE_LOG(LogTemp, Log, TEXT("Scenario: %s"), *OutMessage);
+	return Entity;
+}
+
+UScenarioEntityComponent* UScenarioFileLibrary::AddEntityOfClass(UWorld* World, UClass* ActorClass, const FString& Id, FString& OutMessage)
+{
+	UScenarioClockSubsystem* Clock = World ? World->GetSubsystem<UScenarioClockSubsystem>() : nullptr;
+	if (!Clock || !ActorClass)
+	{
+		OutMessage = TEXT("no class");
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = World->SpawnActor(ActorClass, nullptr, Params);
+	if (!Actor)
+	{
+		OutMessage = TEXT("spawn failed");
+		return nullptr;
+	}
+	UScenarioEntityComponent* Entity = ScenarioFile_EntityOf(Actor, nullptr);
+	Entity->EntityId = Id;
+#if WITH_EDITOR
+	Actor->SetActorLabel(Id);
+#endif
+	Clock->NoteEntityAdded(Id);
+	OutMessage = FString::Printf(TEXT("added %s (%s)"), *Id, *ActorClass->GetName());
+	return Entity;
+}
+
+bool UScenarioFileLibrary::RemoveEntity(UScenarioEntityComponent* Entity)
+{
+	AActor* Actor = Entity ? Entity->GetOwner() : nullptr;
+	UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+	if (!Actor || !World)
+		return false;
+	const FString Id = Entity->GetResolvedEntityId();
+	if (UScenarioClockSubsystem* Clock = World->GetSubsystem<UScenarioClockSubsystem>())
+	{
+		Clock->UnregisterEntity(Entity);
+		Clock->NoteEntityRemoved(Id);
+	}
+	Actor->Destroy();
+	UE_LOG(LogTemp, Log, TEXT("Scenario: removed %s"), *Id);
+	return true;
 }
 
 TArray<FString> UScenarioFileLibrary::ListScenarios()

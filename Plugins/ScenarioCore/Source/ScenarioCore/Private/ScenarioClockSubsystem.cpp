@@ -113,6 +113,28 @@ void UScenarioClockSubsystem::UnregisterEntity(UScenarioEntityComponent* Entity)
 	Entities.Remove(Entity);
 }
 
+void UScenarioClockSubsystem::NoteEntityAdded(const FString& Id)
+{
+	UnsavedAdded.Add(Id);
+	UnsavedRemoved.Remove(Id);
+	++EntityChangeGeneration;
+}
+
+void UScenarioClockSubsystem::NoteEntityRemoved(const FString& Id)
+{
+	// added and removed before any save: as if it never was
+	if (UnsavedAdded.Remove(Id) == 0)
+		UnsavedRemoved.AddUnique(Id);
+	++EntityChangeGeneration;
+}
+
+void UScenarioClockSubsystem::ClearUnsavedEntityChanges()
+{
+	UnsavedAdded.Reset();
+	UnsavedRemoved.Reset();
+	++EntityChangeGeneration;
+}
+
 TArray<UScenarioEntityComponent*> UScenarioClockSubsystem::GetEntities() const
 {
 	TArray<UScenarioEntityComponent*> Out;

@@ -289,3 +289,13 @@ Roads are marked on the NavMesh by one `ScenarioRoadAreas` actor in the level: *
 Built-in kinds: `moveTo` (go to a point and stop), `hold` (stand still; `seconds` 0 = until cancelled), `escort` (keep `gapM` behind another entity, local or from another simulator; speed closes the gap over `catchUpSeconds`), `shuttle` (back and forth along the entity's own route, `dwellSeconds` at each end), `roam` (walk to random spots within `radiusM` of where it started, pausing; the default routine for people). A routine runs when the entity has no order; an order replaces another only at equal or higher precedence (operator > chained > routine).
 
 `scenario` carries `behaviorKinds` [{kind, label, needs: none | point | entity}]. Each entity's state carries `behavior` {routine, routineOn, order, detail, orders (the kinds it may get, by mobility)}. Orders are not saved in scenario files (yet).
+
+
+### Adding and removing entities
+
+| Command | Body | Role |
+|---|---|---|
+| `entity.add` | `copyOf` (an entity to copy: its actor class, model and settings), `lat`, `lon`, `headingDeg`?, `id`? | operator — ack carries the new `entityId` (default: the copied name with the next free number) |
+| `entity.remove` | `entityId` | operator |
+
+Until the scenario is saved, `scenario` marks added entities with `unsaved: true` and lists removed ones in `removedUnsaved`. Scenario files now list every entity (`entitySet: "complete"`) with its actor `class` and, for added ones, `copyOf`; loading such a file adds the entities the level does not have and removes the ones the file does not list.
