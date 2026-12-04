@@ -246,6 +246,8 @@ body.rtl .entity-card, body.rtl .wp-editor { direction: rtl; }
 #route tr.changed td:first-child { color: var(--c-warn); font-weight: 700; white-space: nowrap; }
 #route tr.changed input { border-color: var(--c-warn); }
 #route tr.changed td[colspan] { color: var(--c-warn); }
+.shell .heading-row { gap: 6px; align-items: center; }
+.shell .heading-row input { width: 4.5em; }
 .shell .ent-add { gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .shell #entities tr.removed td { text-decoration: line-through; opacity: .6; }
 .shell #entities tr.unsaved td:first-child { color: var(--c-warn); font-weight: 600; }

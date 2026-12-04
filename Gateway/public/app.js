@@ -251,7 +251,7 @@ let pendingOrder = null;
 let pendingAdd = null; // id of the entity to copy, waiting for a click on the map
 function mapPoint(lat, lon) {
   if (pendingAdd) {
-    send("entity.add", { copyOf: pendingAdd, lat, lon, headingDeg: 0 });
+    send("entity.add", { copyOf: pendingAdd, lat, lon }); // facing like the entity it copies
     pendingAdd = null;
     setMode("pan");
     $("addEntity").classList.remove("on");
@@ -631,6 +631,28 @@ $("addEntity").onclick = () => {
   $("addEntity").classList.add("on");
   log("in", I18N.t("ent.clickMap", "Click on the map where to put it"));
 };
+// ---- start heading: the direction it faces at the start (compass, 0 = north)
+function startOf(id) {
+  const e = ((scenario && scenario.entities) || []).find((x) => x.id === id);
+  return e && e.start;
+}
+function setStartHeading(deg) {
+  const s = startOf(selected);
+  if (!selected || !s) return log("err", "no start position for this entity");
+  const h = ((Math.round(deg) % 360) + 360) % 360;
+  $("startHeading").value = h;
+  send("entity.setStartPose", { entityId: selected, lat: s.lat, lon: s.lon, headingDeg: h });
+}
+function syncStartHeading() {
+  const s = startOf(selected);
+  if (s && typeof s.headingDeg === "number" && document.activeElement !== $("startHeading"))
+    $("startHeading").value = ((Math.round(s.headingDeg) % 360) + 360) % 360;
+}
+$("headLeft").onclick = () => setStartHeading((+$("startHeading").value || 0) - 15);
+$("headRight").onclick = () => setStartHeading((+$("startHeading").value || 0) + 15);
+$("headSet").onclick = () => setStartHeading(+$("startHeading").value || 0);
+$("startHeading").onkeydown = (e) => { if (e.key === "Enter") setStartHeading(+e.target.value || 0); };
+
 let removeArmedFor = null;
 $("removeEntity").onclick = () => {
   if (!selected) return;
@@ -677,6 +699,7 @@ function syncControls(force) {
   $("pathPlanning").checked = !!m.usePathPlanning;
   $("avoidObstacles").checked = !!m.avoidObstacles;
   $("loopRoute").checked = !!m.loopRoute;
+  syncStartHeading();
   renderOrders(force);
   // mobility profiles come with the scenario (Config/SimSpark/Mobility.json in Unreal)
   const sel = $("mobility");

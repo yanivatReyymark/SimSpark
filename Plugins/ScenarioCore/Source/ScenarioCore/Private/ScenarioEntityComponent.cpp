@@ -79,6 +79,26 @@ void UScenarioEntityComponent::RefreshModel()
 {
 	CollectHierarchy();
 	EnsureMovable();
+	// the travel direction comes from the shape of the whole model, which it did not have before
+	if (AActor* Owner = GetOwner())
+	{
+		InitialTransform = Owner->GetActorTransform();
+		InitialTravelYawDeg = DetectInitialTravelYaw();
+		TravelYawDeg = InitialTravelYawDeg;
+		ModelOffset = FRotator(0.0, InitialTravelYawDeg, 0.0).Quaternion().Inverse() * InitialTransform.GetRotation();
+	}
+	MeasureBodyExtents();
+}
+
+void UScenarioEntityComponent::CopyTravelFrameFrom(const UScenarioEntityComponent* Template)
+{
+	if (!Template)
+		return;
+	// same model, spawned with the template's rotation: its calibration and direction apply as they are
+	ModelOffset = Template->ModelOffset;
+	YawOffsetDeg = Template->YawOffsetDeg;
+	InitialTravelYawDeg = Template->TravelYawDeg;
+	TravelYawDeg = InitialTravelYawDeg;
 	MeasureBodyExtents();
 }
 

@@ -492,10 +492,11 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 		FString TemplateId, WantedId;
 		Body->TryGetStringField(TEXT("copyOf"), TemplateId);
 		Body->TryGetStringField(TEXT("id"), WantedId);
-		double Lat = 0.0, Lon = 0.0, Heading = 0.0;
+		double Lat = 0.0, Lon = 0.0, Heading = -1.0; // none: the heading of the entity copied
 		if (!Body->TryGetNumberField(TEXT("lat"), Lat) || !Body->TryGetNumberField(TEXT("lon"), Lon))
 			return TEXT("entity.add needs lat and lon");
-		Body->TryGetNumberField(TEXT("headingDeg"), Heading);
+		if (Body->TryGetNumberField(TEXT("headingDeg"), Heading))
+			Heading = FMath::Fmod(FMath::Fmod(Heading, 360.0) + 360.0, 360.0);
 		UScenarioEntityComponent* Template = TemplateId.IsEmpty() ? nullptr : FindEntity(TemplateId);
 		if (!Template)
 			return TemplateId.IsEmpty() ? FString(TEXT("entity.add needs copyOf (an entity to copy)")) : FString::Printf(TEXT("unknown entity '%s'"), *TemplateId);

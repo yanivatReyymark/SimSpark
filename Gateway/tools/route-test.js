@@ -70,6 +70,12 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(400);
   ok('cancel sent', gen.received.some((m) => m.type === 'entity.cancelOrder'));
   await page.uncheck('#routineOn').catch(() => {});
+  // start heading
+  ok('start heading shown: ' + (await page.$eval('#startHeading', (e) => e.value)), (await page.$eval('#startHeading', (e) => e.value)) === '90');
+  await page.click('#headRight');
+  await page.waitForTimeout(500);
+  const sp = gen.received.filter((m) => m.type === 'entity.setStartPose').pop();
+  ok('heading +15 sent with the start position: ' + JSON.stringify(sp && sp.body), !!sp && sp.body.headingDeg === 105 && sp.body.lat === 32.5545);
   // add / remove entities (marked * until saved)
   const tpl = await page.$$eval('#addTemplate option', (o) => o.map((x) => x.value));
   ok('copy-of list: ' + JSON.stringify(tpl), tpl.includes('Car_01'));
@@ -78,7 +84,7 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => [...document.querySelectorAll('#entities tbody tr')].length > 1, null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(300);
   const add = gen.received.find((m) => m.type === 'entity.add');
-  ok('entity.add sent at the clicked point: ' + JSON.stringify(add && add.body), !!add && add.body.copyOf === 'Car_01' && typeof add.body.lat === 'number');
+  ok('entity.add sent at the clicked point: ' + JSON.stringify(add && add.body), !!add && add.body.copyOf === 'Car_01' && typeof add.body.lat === 'number' && !('headingDeg' in add.body));
   const rows1 = await page.$$eval('#entities tbody tr', (t) => t.map((r) => r.cells[0].textContent));
   ok('new entity marked *: ' + JSON.stringify(rows1), rows1.includes('Car_02 *'));
   ok('new entity selected', (await page.$eval('#entities tr.sel', (r) => r.dataset.id)) === 'Car_02');

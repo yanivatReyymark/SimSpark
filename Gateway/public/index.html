@@ -119,6 +119,14 @@
         <select class="op" id="mobility"></select>
         <span class="dim" id="pathStatus" dir="ltr"></span>
       </div>
+      <div class="row heading-row">
+        <span class="dim" data-i18n="ent.heading" data-i18n-title="ent.headingTip" title="Direction it faces at the start, degrees from north clockwise">Start heading</span>
+        <button class="op" id="headLeft" title="-15°">⟲</button>
+        <input class="op" id="startHeading" type="number" min="0" max="359" step="1" size="4" dir="ltr">
+        <span class="dim">°</span>
+        <button class="op" id="headRight" title="+15°">⟳</button>
+        <button class="op" id="headSet" data-i18n="ent.headingSet">Set</button>
+      </div>
       <div class="row">
         <button class="op danger" id="removeEntity" data-i18n="ent.remove">Remove from the scenario</button>
       </div>

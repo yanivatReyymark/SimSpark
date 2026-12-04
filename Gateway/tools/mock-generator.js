@@ -11,14 +11,14 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
   const received = [];
   const clients = new Set();
   let state = 'Stopped', simTime = 0, timeScale = 1, streamMode = false;
-  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', order: '', routineOn: true, route: [{ lat: 32.555, lon: 35.033 }] };
+  const entity = { id: 'Car_01', lat: 32.5545, lon: 35.0324, cruise: 8, mobility: 'road', order: '', routineOn: true, heading: 90, route: [{ lat: 32.555, lon: 35.033 }] };
   // entities added / removed during the run, until 'saved'
   let added = [];
   let removedUnsaved = [];
 
   const scenarioDoc = () => ({
     format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
-    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, route: entity.route.map((p) => ({ ...p })) },
+    entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, start: { lat: 32.5545, lon: 35.0324, headingDeg: entity.heading }, route: entity.route.map((p) => ({ ...p })) },
       ...added.map((a) => ({ id: a.id, type: 'GroundVehicle', speedMps: 8, mobility: 'road', route: [], unsaved: !a.saved, copyOf: a.copyOf }))],
     removedUnsaved: [...removedUnsaved],
     mobilityProfiles: [{ name: 'road', label: 'Road vehicle' }, { name: 'offroad', label: 'Off-road vehicle' }, { name: 'foot', label: 'Person on foot' }],
@@ -98,6 +98,10 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           streamMode = b.on !== false;
           return ack({ on: streamMode });
         case 'view.edit': return ack({ addPoints: !!b.addPoints && !!b.entityId });
+        case 'entity.setStartPose':
+          entity.heading = b.headingDeg;
+          ack();
+          return broadcast(envelope('scenario', scenarioDoc()));
         case 'entity.order': entity.order = b.kind; return ack();
         case 'entity.cancelOrder': entity.order = ''; return ack();
         case 'entity.setRoutine': entity.routineOn = !!b.on; return ack();

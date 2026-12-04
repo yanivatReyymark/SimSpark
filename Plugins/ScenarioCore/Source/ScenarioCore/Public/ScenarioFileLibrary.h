@@ -51,6 +51,7 @@ public:
 	/**
 	 * Adds an entity during Play: a copy of Template (its actor class, model and settings) at lat/lon,
 	 * with no route. Id: WantedId if free, else the template's name with the next free number.
+	 * HeadingDeg: compass (0 = north); negative = the template's current heading.
 	 */
 	static UScenarioEntityComponent* AddEntityCopy(UScenarioEntityComponent* Template, const FString& WantedId, double Lat, double Lon, float HeadingDeg, FString& OutMessage);
 

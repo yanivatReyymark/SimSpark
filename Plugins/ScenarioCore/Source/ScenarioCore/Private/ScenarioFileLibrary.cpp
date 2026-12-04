@@ -506,6 +506,7 @@ UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityCom
 	const int32 Parts = ScenarioFile_CopyAttached(TemplateActor, Actor);
 	UScenarioEntityComponent* Entity = ScenarioFile_EntityOf(Actor, Template);
 	Entity->RefreshModel(); // it began play before its parts were attached
+	Entity->CopyTravelFrameFrom(Template); // and faced the way the template's model faces
 	Entity->EntityId = Id;
 	Entity->CopiedFrom = Template->CopiedFrom.IsEmpty() ? Template->GetResolvedEntityId() : Template->CopiedFrom;
 	Entity->ClearRoute();
@@ -515,7 +516,7 @@ UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityCom
 	Actor->SetActorLabel(Id);
 #endif
 	if (Lat != 0.0 || Lon != 0.0)
-		Entity->SetStartPose(Lat, Lon, HeadingDeg);
+		Entity->SetStartPose(Lat, Lon, HeadingDeg < 0.f ? static_cast<float>(Template->GetHeadingDeg()) : HeadingDeg);
 	else
 		Entity->ResetEntity();
 	Clock->NoteEntityAdded(Id);

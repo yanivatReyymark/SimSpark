@@ -295,7 +295,7 @@ Built-in kinds: `moveTo` (go to a point and stop), `hold` (stand still; `seconds
 
 | Command | Body | Role |
 |---|---|---|
-| `entity.add` | `copyOf` (an entity to copy: its actor class, model and settings), `lat`, `lon`, `headingDeg`?, `id`? | operator — ack carries the new `entityId` (default: the copied name with the next free number) |
+| `entity.add` | `copyOf` (an entity to copy: its actor class, model and settings), `lat`, `lon`, `headingDeg`? (compass; default: the copied entity's heading), `id`? | operator — ack carries the new `entityId` (default: the copied name with the next free number) |
 | `entity.remove` | `entityId` | operator |
 
 Until the scenario is saved, `scenario` marks added entities with `unsaved: true` and lists removed ones in `removedUnsaved`. Scenario files now list every entity (`entitySet: "complete"`) with its actor `class` and, for added ones, `copyOf`; loading such a file adds the entities the level does not have and removes the ones the file does not list.

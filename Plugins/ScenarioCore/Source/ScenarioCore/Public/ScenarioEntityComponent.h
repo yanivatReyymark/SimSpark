@@ -207,6 +207,10 @@ public:
 	bool GeoToGroundWorld(double Lat, double Lon, FVector& OutWorld) const;
 	/** The actors attached to the owner changed (a copy got its model parts): gather them again. */
 	void RefreshModel();
+	/** A copy has the same model as Template: take its travel direction and model calibration. */
+	void CopyTravelFrameFrom(const UScenarioEntityComponent* Template);
+	/** Compass heading of travel (0 = north, clockwise). */
+	double GetHeadingDeg() const { return FRotator::NormalizeAxis(TravelYawDeg + 90.0); }
 
 	/** Height of the pivot above the ground, as measured on the entity placed in the level. */
 	double GetGroundClearanceCm() const { return GroundClearanceCm; }
