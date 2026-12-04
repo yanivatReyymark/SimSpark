@@ -75,6 +75,13 @@ void UScenarioEntityComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void UScenarioEntityComponent::RefreshModel()
+{
+	CollectHierarchy();
+	EnsureMovable();
+	MeasureBodyExtents();
+}
+
 void UScenarioEntityComponent::CollectHierarchy()
 {
 	Hierarchy.Reset();

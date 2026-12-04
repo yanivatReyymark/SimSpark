@@ -416,6 +416,49 @@ FString UScenarioFileLibrary::MakeUniqueEntityId(UWorld* World, const FString& B
 
 namespace
 {
+	/**
+	 * The model of an entity is often several actors attached to its actor (body, wheels, ...): copy
+	 * them too, at the same place relative to their parent, recursively.
+	 */
+	int32 ScenarioFile_CopyAttached(AActor* SourceParent, AActor* CopyParent)
+	{
+		int32 Count = 0;
+		TArray<AActor*> Children;
+		SourceParent->GetAttachedActors(Children, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/false);
+		UWorld* World = CopyParent->GetWorld();
+		for (AActor* Child : Children)
+		{
+			if (!Child || Child->IsPendingKillPending())
+				continue;
+			const FTransform Relative = Child->GetActorTransform().GetRelativeTransform(SourceParent->GetActorTransform());
+			const FTransform At = Relative * CopyParent->GetActorTransform();
+			FActorSpawnParameters Params;
+			Params.Template = Child;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AActor* Copy = World->SpawnActor(Child->GetClass(), &At, Params);
+			if (!Copy)
+				continue;
+			if (USceneComponent* Root = Copy->GetRootComponent())
+				Root->SetMobility(EComponentMobility::Movable); // a static part cannot ride a moving parent
+			Copy->AttachToActor(CopyParent, FAttachmentTransformRules::KeepWorldTransform, Child->GetAttachParentSocketName());
+			Copy->SetActorTransform(At);
+			++Count;
+			Count += ScenarioFile_CopyAttached(Child, Copy);
+		}
+		return Count;
+	}
+
+	/** Destroys an actor and everything attached to it. */
+	void ScenarioFile_DestroyWithAttached(AActor* Actor)
+	{
+		TArray<AActor*> Attached;
+		Actor->GetAttachedActors(Attached, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/true);
+		for (AActor* Part : Attached)
+			if (Part)
+				Part->Destroy();
+		Actor->Destroy();
+	}
+
 	/** The entity component of a newly spawned actor; one is added (copying Template) if it has none. */
 	UScenarioEntityComponent* ScenarioFile_EntityOf(AActor* Actor, const UScenarioEntityComponent* Template)
 	{
@@ -458,7 +501,11 @@ UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityCom
 		OutMessage = TEXT("spawn failed");
 		return nullptr;
 	}
+	if (USceneComponent* Root = Actor->GetRootComponent())
+		Root->SetMobility(EComponentMobility::Movable);
+	const int32 Parts = ScenarioFile_CopyAttached(TemplateActor, Actor);
 	UScenarioEntityComponent* Entity = ScenarioFile_EntityOf(Actor, Template);
+	Entity->RefreshModel(); // it began play before its parts were attached
 	Entity->EntityId = Id;
 	Entity->CopiedFrom = Template->CopiedFrom.IsEmpty() ? Template->GetResolvedEntityId() : Template->CopiedFrom;
 	Entity->ClearRoute();
@@ -472,7 +519,7 @@ UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityCom
 	else
 		Entity->ResetEntity();
 	Clock->NoteEntityAdded(Id);
-	OutMessage = FString::Printf(TEXT("added %s (copy of %s)"), *Id, *Entity->CopiedFrom);
+	OutMessage = FString::Printf(TEXT("added %s (copy of %s, %d model part(s))"), *Id, *Entity->CopiedFrom, Parts);
 	UE_LOG(LogTemp, Log, TEXT("Scenario: %s"), *OutMessage);
 	return Entity;
 }
@@ -515,7 +562,7 @@ bool UScenarioFileLibrary::RemoveEntity(UScenarioEntityComponent* Entity)
 		Clock->UnregisterEntity(Entity);
 		Clock->NoteEntityRemoved(Id);
 	}
-	Actor->Destroy();
+	ScenarioFile_DestroyWithAttached(Actor); // its model parts too
 	UE_LOG(LogTemp, Log, TEXT("Scenario: removed %s"), *Id);
 	return true;
 }

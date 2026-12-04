@@ -205,6 +205,9 @@ public:
 	bool HasReachedBehaviorGoal() const { return bBehaviorGoalReached; }
 	/** World position on the ground at lat/lon. */
 	bool GeoToGroundWorld(double Lat, double Lon, FVector& OutWorld) const;
+	/** The actors attached to the owner changed (a copy got its model parts): gather them again. */
+	void RefreshModel();
+
 	/** Height of the pivot above the ground, as measured on the entity placed in the level. */
 	double GetGroundClearanceCm() const { return GroundClearanceCm; }
 	/** For a copy spawned in the air: take the clearance of the entity it copies. */
