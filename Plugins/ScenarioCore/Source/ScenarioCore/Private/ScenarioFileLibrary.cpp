@@ -462,6 +462,8 @@ UScenarioEntityComponent* UScenarioFileLibrary::AddEntityCopy(UScenarioEntityCom
 	Entity->EntityId = Id;
 	Entity->CopiedFrom = Template->CopiedFrom.IsEmpty() ? Template->GetResolvedEntityId() : Template->CopiedFrom;
 	Entity->ClearRoute();
+	// it began play 3 m above the template and measured that as its height above the ground
+	Entity->SetGroundClearanceCm(Template->GetGroundClearanceCm());
 #if WITH_EDITOR
 	Actor->SetActorLabel(Id);
 #endif

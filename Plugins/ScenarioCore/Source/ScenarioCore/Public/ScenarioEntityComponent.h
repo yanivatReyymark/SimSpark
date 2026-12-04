@@ -205,6 +205,11 @@ public:
 	bool HasReachedBehaviorGoal() const { return bBehaviorGoalReached; }
 	/** World position on the ground at lat/lon. */
 	bool GeoToGroundWorld(double Lat, double Lon, FVector& OutWorld) const;
+	/** Height of the pivot above the ground, as measured on the entity placed in the level. */
+	double GetGroundClearanceCm() const { return GroundClearanceCm; }
+	/** For a copy spawned in the air: take the clearance of the entity it copies. */
+	void SetGroundClearanceCm(double Cm) { GroundClearanceCm = Cm; }
+
 	/** Ground under a world position (Z replaced). */
 	bool GroundUnder(const FVector& World, FVector& OutWorld) const;
 	float GetCurrentSpeedMps() const { return CurrentSpeedMps; }
