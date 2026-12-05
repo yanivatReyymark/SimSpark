@@ -277,6 +277,28 @@ void UScenarioApiSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// Play starts from the level as saved in Unreal; then the startup scenario (the last one saved or
+	// loaded) is loaded, so entities added in a scenario come back. Half a second in: the entities
+	// have begun play by then.
+	if (!bStartupScenarioDone && GetWorld() && GetWorld()->HasBegunPlay())
+	{
+		StartupScenarioWait += DeltaTime;
+		if (StartupScenarioWait >= 0.5f)
+		{
+			bStartupScenarioDone = true;
+			FString Name;
+			bool bLoadOnPlay = false;
+			if (UScenarioFileLibrary::GetStartupScenario(Name, bLoadOnPlay) && bLoadOnPlay)
+			{
+				FString Message;
+				const bool bOk = UScenarioFileLibrary::LoadScenario(GetWorld(), Name, Message);
+				UE_LOG(LogScenarioApi, Log, TEXT("startup scenario %s: %s"), *Name, *Message);
+				if (!bOk)
+					UE_LOG(LogScenarioApi, Warning, TEXT("startup scenario %s not loaded - Play goes on with the level as it is"), *Name);
+			}
+		}
+	}
+
 	if (!Server.IsValid())
 		return;
 
@@ -660,6 +682,26 @@ FString UScenarioApiSubsystem::ExecuteCommand(const FString& Type, const TShared
 		OutResult->SetArrayField(TEXT("scenarios"), Names);
 		return FString();
 	}
+	if (Type == TEXT("scenario.setStartup"))
+	{
+		if (!Requires(TEXT("operator"), Error))
+			return Error;
+		FString Name, Current;
+		bool bOn = true, bCurrentOn = false;
+		UScenarioFileLibrary::GetStartupScenario(Current, bCurrentOn);
+		if (!Body->TryGetStringField(TEXT("name"), Name) || Name.IsEmpty())
+			Name = Current;
+		Body->TryGetBoolField(TEXT("loadOnPlay"), bOn);
+		if (Name.IsEmpty())
+			return TEXT("no scenario saved or loaded yet");
+		UScenarioFileLibrary::SetStartupScenario(Name, bOn);
+		++ScenarioApi_CommitGeneration; // the scenario message carries it
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetStringField(TEXT("name"), Name);
+		OutResult->SetBoolField(TEXT("loadOnPlay"), bOn);
+		return FString();
+	}
+
 	if (Type == TEXT("scenario.save") || Type == TEXT("scenario.load"))
 	{
 		if (!Requires(TEXT("operator"), Error))
@@ -995,6 +1037,17 @@ TSharedPtr<FJsonObject> UScenarioApiSubsystem::MakeScenarioJson() const
 		Profiles.Add(MakeShared<FJsonValueObject>(O));
 	}
 	Json->SetArrayField(TEXT("mobilityProfiles"), Profiles);
+
+	// the scenario loaded when Play starts
+	{
+		FString StartupName;
+		bool bLoadOnPlay = false;
+		UScenarioFileLibrary::GetStartupScenario(StartupName, bLoadOnPlay);
+		TSharedPtr<FJsonObject> Startup = MakeShared<FJsonObject>();
+		Startup->SetStringField(TEXT("name"), StartupName);
+		Startup->SetBoolField(TEXT("loadOnPlay"), bLoadOnPlay);
+		Json->SetObjectField(TEXT("startup"), Startup);
+	}
 
 	// the kinds of behaviour (6.1): the web shows a button for each, with what it needs
 	TArray<TSharedPtr<FJsonValue>> Kinds;

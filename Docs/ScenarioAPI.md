@@ -299,3 +299,7 @@ Built-in kinds: `moveTo` (go to a point and stop), `hold` (stand still; `seconds
 | `entity.remove` | `entityId` | operator |
 
 Until the scenario is saved, `scenario` marks added entities with `unsaved: true` and lists removed ones in `removedUnsaved`. Scenario files now list every entity (`entitySet: "complete"`) with its actor `class` and, for added ones, `copyOf`; loading such a file adds the entities the level does not have and removes the ones the file does not list.
+
+### Startup scenario
+
+Play always starts from the level as it is saved in Unreal. Then the **startup scenario** is loaded (half a second in): the last scenario saved or loaded, kept in `Saved/Scenarios/_startup.json` {name, loadOnPlay}. This is how entities added during Play come back on the next Play. `scenario.setStartup` {loadOnPlay, name?} (operator) turns it on or off; `scenario` carries `startup` {name, loadOnPlay}.

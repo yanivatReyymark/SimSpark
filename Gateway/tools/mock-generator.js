@@ -15,12 +15,14 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
   // entities added / removed during the run, until 'saved'
   let added = [];
   let removedUnsaved = [];
+  let startup = { name: '', loadOnPlay: false };
 
   const scenarioDoc = () => ({
     format: 'ScenarioForge/1', name: 'live', map: '/Game/Mock',
     entities: [{ id: entity.id, type: 'GroundVehicle', speedMps: entity.cruise, mobility: entity.mobility, start: { lat: 32.5545, lon: 35.0324, headingDeg: entity.heading }, route: entity.route.map((p) => ({ ...p })) },
       ...added.map((a) => ({ id: a.id, type: 'GroundVehicle', speedMps: 8, mobility: 'road', route: [], unsaved: !a.saved, copyOf: a.copyOf }))],
     removedUnsaved: [...removedUnsaved],
+    startup: { ...startup },
     mobilityProfiles: [{ name: 'road', label: 'Road vehicle' }, { name: 'offroad', label: 'Off-road vehicle' }, { name: 'foot', label: 'Person on foot' }],
     behaviorKinds: [{ kind: 'moveTo', label: 'Move to', needs: 'point' }, { kind: 'hold', label: 'Hold', needs: 'none' }, { kind: 'escort', label: 'Escort', needs: 'entity' }, { kind: 'shuttle', label: 'Shuttle on route', needs: 'none' }, { kind: 'roam', label: 'Roam around', needs: 'none' }],
   });
@@ -79,6 +81,7 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
         case 'scenario.list': return ack({ scenarios: ['a', 'b'] });
         case 'scenario.save':
           added.forEach((a) => (a.saved = true));
+          startup = { name: b.name, loadOnPlay: startup.name ? startup.loadOnPlay : true };
           removedUnsaved = [];
           ack({ message: `Saved ${b.name}` });
           return broadcast(envelope('scenario', scenarioDoc()));
@@ -98,6 +101,10 @@ function startMockGenerator(port = 7780, { token = '' } = {}) {
           streamMode = b.on !== false;
           return ack({ on: streamMode });
         case 'view.edit': return ack({ addPoints: !!b.addPoints && !!b.entityId });
+        case 'scenario.setStartup':
+          startup.loadOnPlay = !!b.loadOnPlay;
+          ack(startup);
+          return broadcast(envelope('scenario', scenarioDoc()));
         case 'entity.setStartPose':
           entity.heading = b.headingDeg;
           ack();

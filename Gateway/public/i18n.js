@@ -19,6 +19,8 @@
     "sel.pointWas": ["Saved position", "המיקום השמור"],
     "sel.pointNew": ["New point, not saved", "נקודה חדשה שלא נשמרה"],
     "sel.pointsRemoved": ["Points removed, not saved", "נקודות שנמחקו ולא נשמרו"],
+    "files.startup": ["Load when Play starts", "טעינה אוטומטית ב-Play"],
+    "files.startupTip": ["Play starts from the level as saved in Unreal; this scenario is then loaded, so entities added in it come back. Set by the last save or load.", "Play מתחיל מהרמה כפי שנשמרה ב-Unreal, ואז נטען התרחיש הזה, כך שישויות שנוספו בו חוזרות. נקבע לפי השמירה או הטעינה האחרונה."],
     "ent.copyOf": ["Add a copy of", "הוספת עותק של"],
     "ent.add": ["Add on the map", "הוספה במפה"],
     "ent.addTip": ["Then click where to put it on the map", "ואז לחיצה במפה במקום שבו תוצב"],

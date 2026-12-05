@@ -612,6 +612,11 @@ function updateUnsavedNotes() {
   const text = parts.length ? "* " + I18N.t("ent.unsaved", "Not saved") + ": " + parts.join(", ") : "";
   $("unsavedNote").textContent = added || removed ? text : "";
   $("saveDirty").textContent = text;
+  // the scenario Unreal loads when Play starts (the last one saved or loaded)
+  const st = (scenario && scenario.startup) || {};
+  $("startupName").textContent = st.name || "-";
+  $("loadOnPlay").checked = !!st.loadOnPlay;
+  $("loadOnPlay").disabled = !st.name || !canOperate();
   // templates: any entity of the scenario can be copied
   const sel = $("addTemplate");
   const ids = ents.map((e) => e.id);
@@ -652,6 +657,8 @@ $("headLeft").onclick = () => setStartHeading((+$("startHeading").value || 0) - 
 $("headRight").onclick = () => setStartHeading((+$("startHeading").value || 0) + 15);
 $("headSet").onclick = () => setStartHeading(+$("startHeading").value || 0);
 $("startHeading").onkeydown = (e) => { if (e.key === "Enter") setStartHeading(+e.target.value || 0); };
+
+$("loadOnPlay").onchange = (e) => send("scenario.setStartup", { loadOnPlay: e.target.checked });
 
 let removeArmedFor = null;
 $("removeEntity").onclick = () => {

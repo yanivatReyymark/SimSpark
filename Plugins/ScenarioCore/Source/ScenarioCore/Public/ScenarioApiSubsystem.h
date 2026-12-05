@@ -105,6 +105,8 @@ private:
 	FString LastViewText;
 	bool bLoggedNoView = false;
 	bool bLastViewHadNames = false;
+	bool bStartupScenarioDone = false;
+	float StartupScenarioWait = 0.f;
 	FString LastSignature;
 	EScenarioRunState LastRunState = EScenarioRunState::Stopped;
 	float LastTimeScale = 1.f;

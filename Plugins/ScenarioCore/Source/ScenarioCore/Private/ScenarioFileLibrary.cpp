@@ -164,6 +164,14 @@ bool UScenarioFileLibrary::SaveScenario(const UObject* WorldContextObject, const
 	UWorld* World = nullptr;
 	if (UScenarioClockSubsystem* Clock = ScenarioFile_GetClock(WorldContextObject, World))
 		Clock->ClearUnsavedEntityChanges();
+	{
+		// the saved scenario is what the next Play starts with (unless the operator turned that off)
+		FString StartupName;
+		bool bLoadOnPlay = true;
+		if (!GetStartupScenario(StartupName, bLoadOnPlay))
+			bLoadOnPlay = true;
+		SetStartupScenario(FPaths::GetBaseFilename(Path), bLoadOnPlay);
+	}
 	OutMessage = FString::Printf(TEXT("Saved %d entit%s -> %s"), EntityCount, EntityCount == 1 ? TEXT("y") : TEXT("ies"), *FPaths::GetCleanFilename(Path));
 	UE_LOG(LogTemp, Log, TEXT("Scenario saved: %s"), *Path);
 	return true;
@@ -189,6 +197,14 @@ bool UScenarioFileLibrary::LoadScenario(const UObject* WorldContextObject, const
 
 	const bool bOk = ApplyScenarioJson(WorldContextObject, Root, FPaths::GetBaseFilename(Path), OutMessage);
 	UE_LOG(LogTemp, Log, TEXT("Scenario loaded: %s - %s"), *Path, *OutMessage);
+	if (bOk)
+	{
+		FString StartupName;
+		bool bLoadOnPlay = true;
+		if (!GetStartupScenario(StartupName, bLoadOnPlay))
+			bLoadOnPlay = true;
+		SetStartupScenario(FPaths::GetBaseFilename(Path), bLoadOnPlay);
+	}
 	return bOk;
 }
 
@@ -387,6 +403,38 @@ bool UScenarioFileLibrary::ApplyScenarioJson(const UObject* WorldContextObject, 
 		OutMessage += TEXT(" (") + FString::Join(Warnings, TEXT("; ")) + TEXT(")");
 
 	return Missing == 0;
+}
+
+namespace
+{
+	FString ScenarioFile_StartupPath()
+	{
+		return FPaths::Combine(UScenarioFileLibrary::GetScenarioDirectory(), TEXT("_startup.json"));
+	}
+}
+
+bool UScenarioFileLibrary::GetStartupScenario(FString& OutName, bool& bOutLoadOnPlay)
+{
+	OutName.Reset();
+	bOutLoadOnPlay = false;
+	FString Text;
+	TSharedPtr<FJsonObject> Root;
+	if (!FFileHelper::LoadFileToString(Text, *ScenarioFile_StartupPath()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
+		return false;
+	Root->TryGetStringField(TEXT("name"), OutName);
+	Root->TryGetBoolField(TEXT("loadOnPlay"), bOutLoadOnPlay);
+	return !OutName.IsEmpty();
+}
+
+void UScenarioFileLibrary::SetStartupScenario(const FString& Name, bool bLoadOnPlay)
+{
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(TEXT("name"), Name);
+	Root->SetBoolField(TEXT("loadOnPlay"), bLoadOnPlay);
+	FString Text;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
+	FJsonSerializer::Serialize(Root.ToSharedRef(), Writer);
+	FFileHelper::SaveStringToFile(Text, *ScenarioFile_StartupPath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 FString UScenarioFileLibrary::MakeUniqueEntityId(UWorld* World, const FString& Base)

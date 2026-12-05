@@ -9,7 +9,7 @@ const rank = (role) => ROLES.indexOf(role);
 function requiredRole(type) {
   if (type === 'scenario.list' || type === 'view.focus' || type === 'view.streamMode' || type === 'view.keyboard') return 'viewer';
   if (/^(clock|entity|route)\./.test(type)) return 'operator';
-  if (type === 'scenario.save' || type === 'scenario.load' || type === 'view.edit') return 'operator';
+  if (type === 'scenario.save' || type === 'scenario.load' || type === 'scenario.setStartup' || type === 'view.edit') return 'operator';
   return null;
 }
 

@@ -64,6 +64,14 @@ public:
 	/** "Car_01" -> the next free "Car_NN". */
 	static FString MakeUniqueEntityId(UWorld* World, const FString& Base);
 
+	/**
+	 * The scenario loaded automatically when Play starts: the last one saved or loaded
+	 * (Saved/Scenarios/_startup.json). Without it Play starts from the level as it is, and entities
+	 * added during Play are gone.
+	 */
+	static bool GetStartupScenario(FString& OutName, bool& bOutLoadOnPlay);
+	static void SetStartupScenario(const FString& Name, bool bLoadOnPlay);
+
 	/** <Project>/Saved/Scenarios/ */
 	UFUNCTION(BlueprintPure, Category = "Scenario|File")
 	static FString GetScenarioDirectory();
