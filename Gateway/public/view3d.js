@@ -422,16 +422,37 @@ export class View3D {
         s.position.copy(this._v(p.e, p.n, 0.9));
         s.userData = { waypoint: true, entityId: ent.id, index, lat: route[index].lat, lon: route[index].lon };
         this.groups.routes.add(s);
+        // its number in the route, above it
+        const n = this._numberSprite(index + 1, sel);
+        n.position.copy(this._v(p.e, p.n, sel ? 2.4 : 2.0));
+        this.groups.routes.add(n);
       });
     }
   }
 
   _v(e, n, up) { return new THREE.Vector3(e, this.heightAt(e, n) - this.baseAlt + up, -n); }
 
+  /** A waypoint number; the materials are kept and shared, as routes are rebuilt often. */
+  _numberSprite(number, sel) {
+    this._numberMats = this._numberMats || new Map();
+    const key = `${number}|${sel ? 1 : 0}`;
+    let entry = this._numberMats.get(key);
+    if (!entry) {
+      const label = this._label(String(number), sel ? "#ffd75a" : "#cfe0ff");
+      entry = { material: label.material, scale: label.scale.clone() };
+      this._numberMats.set(key, entry);
+    }
+    const s = new THREE.Sprite(entry.material);
+    s.scale.copy(entry.scale).multiplyScalar(sel ? 0.9 : 0.75);
+    s.renderOrder = 11;
+    s.userData = { shared: true };
+    return s;
+  }
+
   _clear(group) {
     for (const c of [...group.children]) {
       group.remove(c);
-      c.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      c.traverse((o) => { if (o.geometry && !o.isSprite) o.geometry.dispose(); });
     }
   }
 

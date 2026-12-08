@@ -662,6 +662,20 @@ void AScenarioControlActor::DrawRoutes()
 {
 	UScenarioClockSubsystem* Clock = GetClock();
 	MarkersUsed = 0;
+	NumbersUsed = 0;
+	NumberWorldPerPixel = 0.0;
+	if (UWorld* World = GetWorld())
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
+			if (PC->PlayerCameraManager)
+			{
+				int32 ViewW = 0, ViewH = 0;
+				PC->GetViewportSize(ViewW, ViewH);
+				const double Height = FMath::Max(ViewH, 200);
+				const double Aspect = ViewW > 0 ? ViewW / Height : 16.0 / 9.0;
+				const double Fov = FMath::Clamp(static_cast<double>(PC->PlayerCameraManager->GetFOVAngle()), 5.0, 170.0);
+				NumberCamLoc = PC->PlayerCameraManager->GetCameraLocation();
+				NumberWorldPerPixel = 2.0 * FMath::Tan(FMath::DegreesToRadians(Fov * 0.5)) / Aspect / Height;
+			}
 
 	if (Clock)
 	{
@@ -688,6 +702,7 @@ void AScenarioControlActor::DrawRoutes()
 				const double Size = bIsHovered ? 1.8 : (bIsTarget ? 1.6 : 1.0); // metres
 				UMaterialInstanceDynamic* PointMat = bIsHovered ? HoverMaterial.Get() : (bIsTarget ? TargetMaterial.Get() : Mat);
 				PlaceMarker(SphereMesh, PointMat, Point + Lift, FRotator::ZeroRotator, FVector(Size));
+				PlaceNumber(Index + 1, Point + Lift + FVector(0.0, 0.0, Size * 50.0 + 30.0), bIsSelected);
 				if (bHavePrev)
 					PlaceSegment(Prev + Lift, Point + Lift, Mat, 25.f);
 
@@ -736,4 +751,43 @@ void AScenarioControlActor::DrawRoutes()
 		if (MarkerPool[Index])
 			MarkerPool[Index]->SetVisibility(false);
 	}
+	for (int32 Index = NumbersUsed; Index < NumberPool.Num(); ++Index)
+	{
+		if (NumberPool[Index])
+			NumberPool[Index]->SetVisibility(false);
+	}
+}
+
+void AScenarioControlActor::PlaceNumber(int32 Number, const FVector& Location, bool bSelected)
+{
+	if (NumberWorldPerPixel <= 0.0)
+		return; // no camera yet
+	UTextRenderComponent* Text = nullptr;
+	if (NumbersUsed < NumberPool.Num())
+		Text = NumberPool[NumbersUsed];
+	if (!Text)
+	{
+		Text = NewObject<UTextRenderComponent>(this);
+		Text->SetMobility(EComponentMobility::Movable);
+		Text->SetHorizontalAlignment(EHTA_Center);
+		Text->SetVerticalAlignment(EVRTA_TextBottom);
+		Text->SetCastShadow(false);
+		Text->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Text->SetupAttachment(RootComponent);
+		Text->RegisterComponent();
+		if (NumbersUsed < NumberPool.Num())
+			NumberPool[NumbersUsed] = Text;
+		else
+			NumberPool.Add(Text);
+	}
+	++NumbersUsed;
+
+	Text->SetText(FText::AsNumber(Number));
+	Text->SetTextRenderColor(bSelected ? FColor(255, 200, 60) : FColor(200, 220, 255));
+	const double Distance = FVector::Dist(NumberCamLoc, Location);
+	const double Pixels = bSelected ? 16.0 : 13.0;
+	Text->SetWorldLocation(Location);
+	Text->SetWorldRotation((NumberCamLoc - Location).Rotation());
+	Text->SetWorldSize(static_cast<float>(FMath::Clamp(Distance * NumberWorldPerPixel * Pixels, 10.0, 3000.0)));
+	Text->SetVisibility(true);
 }

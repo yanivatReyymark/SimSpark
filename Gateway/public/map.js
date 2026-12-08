@@ -428,12 +428,20 @@
           ctx.lineWidth = 1.5;
           ctx.strokeStyle = "#000";
           ctx.stroke();
-          if (sel) {
+          // its number in the route: inside the point when selected, beside it otherwise
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          if (sel || hovered) {
             ctx.fillStyle = "#000";
             ctx.font = "bold 10px system-ui, sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
             ctx.fillText(String(i + 1), p.x, p.y + 0.5);
+          } else {
+            ctx.font = "bold 10px system-ui, sans-serif";
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = "rgba(0,0,0,0.85)";
+            ctx.strokeText(String(i + 1), p.x + 9, p.y - 8);
+            ctx.fillStyle = "#cfe0ff";
+            ctx.fillText(String(i + 1), p.x + 9, p.y - 8);
           }
         });
       }

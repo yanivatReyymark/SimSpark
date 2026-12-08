@@ -123,6 +123,12 @@ private:
 	void PlaceMarker(UStaticMesh* Mesh, UMaterialInstanceDynamic* Material, const FVector& Location, const FRotator& Rotation, const FVector& Scale);
 	void PlaceSegment(const FVector& From, const FVector& To, UMaterialInstanceDynamic* Material, float Diameter);
 	void InitMarkerAssets();
+	/** The number of a waypoint, above its sphere, turned to the camera at a constant size on screen. */
+	void PlaceNumber(int32 Number, const FVector& Location, bool bSelected);
+	UPROPERTY() TArray<TObjectPtr<UTextRenderComponent>> NumberPool;
+	int32 NumbersUsed = 0;
+	FVector NumberCamLoc = FVector::ZeroVector;
+	double NumberWorldPerPixel = 0.0; // world cm per screen pixel at 1 cm distance
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> MarkerPool;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
